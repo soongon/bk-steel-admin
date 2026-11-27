@@ -8,12 +8,12 @@ export const isRebarItem = (i: { category: string; rebar_spec_code: string | nul
   i.category === "rebar" || !!i.rebar_spec_code;
 
 /**
- * 품목 선택(견적·매출·매입 폼) 목록에 내는 철근 길이(m) — 6·8·9·10·12M.
- * 11M 와 길이 직접 입력으로 생긴 비공인 길이(6.5M 등)는 목록에 안 낸다(품목 마스터·기존 라인은 그대로).
+ * 품목 선택(견적·매출·매입 폼) 목록에 내는 철근 길이(m) — 6·8·9·10·11·12M.
+ * 길이 직접 입력으로 생긴 비공인 길이(6.5M 등)는 목록에 안 낸다(품목 마스터·기존 라인은 그대로).
  */
-const LISTED_REBAR_LENGTHS = new Set([6, 8, 9, 10, 12]);
+const LISTED_REBAR_LENGTHS = new Set([6, 8, 9, 10, 11, 12]);
 
-/** 폼 철근 품목 선택지 — 철근이면서 목록 길이(6·8·9·10·12M)인 것. 길이 없는 품목은 그대로 낸다. */
+/** 폼 철근 품목 선택지 — 철근이면서 목록 길이(6·8·9·10·11·12M)인 것. 길이 없는 품목은 그대로 낸다. */
 export const isSelectableRebarItem = (i: {
   category: string;
   rebar_spec_code: string | null;
