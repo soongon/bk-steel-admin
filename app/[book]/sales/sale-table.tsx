@@ -173,6 +173,7 @@ export function SaleTable({
   companies,
   view,
   gradeFilter = "",
+  deleteBooks,
 }: {
   sales: SaleListRow[];
   partners: Partner[];
@@ -183,6 +184,8 @@ export function SaleTable({
   companies: CompanyProfile[];
   view: BookView;
   gradeFilter?: string;
+  /** 삭제할 수 있는 책(소유자인 책, 0105) — 그 책 매출에만 삭제 버튼을 낸다. */
+  deleteBooks: Book[];
 }) {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<SaleRow | null>(null);
@@ -425,9 +428,11 @@ export function SaleTable({
                             <XCircleIcon className="text-zinc-500" />
                           </Button>
                         ) : null}
-                        <Button size="icon-xs" variant="ghost" onClick={() => handleDelete(s)} aria-label="삭제">
-                          <Trash2Icon className="text-destructive" />
-                        </Button>
+                        {deleteBooks.includes(s.book) ? (
+                          <Button size="icon-xs" variant="ghost" onClick={() => handleDelete(s)} aria-label="삭제">
+                            <Trash2Icon className="text-destructive" />
+                          </Button>
+                        ) : null}
                       </div>
                     </TableCell>
                   </TableRow>

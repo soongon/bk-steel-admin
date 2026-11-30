@@ -191,7 +191,7 @@ export function PurchaseDeleteDialog({
           </p>
         ) : !impact.canDelete ? (
           <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
-            매입 삭제는 이 책의 관리자(manager) 이상만 할 수 있습니다.
+            매입 삭제는 이 책의 소유자(owner)만 할 수 있습니다.
           </p>
         ) : blocked ? (
           <p className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/30 dark:text-red-200">

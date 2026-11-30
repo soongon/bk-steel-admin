@@ -42,7 +42,7 @@ export type SaleDeleteImpact = {
     tax_invoice_issued_on: string | null;
     source_quote_doc_no: string | null;
   };
-  /** 그 책 manager 이상 — 아니면 지울 수 없다(RPC 도 막는다). */
+  /** 그 책 소유자(owner) — 아니면 지울 수 없다(RPC 도 막는다, 0105). */
   canDelete: boolean;
   deposits: Array<{ id: string; txn_on: string; amount_krw: number; account: string }>;
   depositSum: number;
@@ -141,7 +141,7 @@ export async function getSaleDeleteImpact(
       .neq("id", saleId);
 
   const [roleRes, depRes, invRes, htRes, linesRes, quoteRes, sameRes, otherRes] = await Promise.all([
-    supabase.rpc("current_user_has_book_role", { p_book: book, p_min_role: "manager" }),
+    supabase.rpc("current_user_has_book_role", { p_book: book, p_min_role: "owner" }),
     // 입금 — RPC(delete_sale)가 옮기거나 취소하는 것과 같은 조건(같은 책·매입/영수증 겸용 아님).
     supabase
       .from("bank_transaction")

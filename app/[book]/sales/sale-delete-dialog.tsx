@@ -204,7 +204,7 @@ export function SaleDeleteDialog({
           </p>
         ) : !impact.canDelete ? (
           <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
-            매출 삭제는 이 책의 관리자(manager) 이상만 할 수 있습니다.
+            매출 삭제는 이 책의 소유자(owner)만 할 수 있습니다.
           </p>
         ) : (
           <div className="flex min-w-0 flex-col gap-4 text-sm">

@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
-import { type BookView, BOOK_VIEW_LABEL } from "@/lib/book";
+import { type BookView, BOOK_VIEW_LABEL, fetchOwnerBooks } from "@/lib/book";
 import { BookBadge } from "@/components/admin/book-badge";
 import { fetchAllCompanyProfiles } from "@/lib/company-profile";
 import { SaleTable, type SaleListRow } from "./sale-table";
@@ -63,7 +63,7 @@ export default async function SalesPage({
   if (sp.origin === "hometax") saleQuery = saleQuery.eq("origin", "hometax");
   saleQuery = saleQuery.limit(hasAnyFilter ? 500 : 100);
 
-  const [salesRes, partnersRes, itemsRes, rebarSpecsRes, sitesRes, bankAccountsRes, companies] = await Promise.all([
+  const [salesRes, partnersRes, itemsRes, rebarSpecsRes, sitesRes, bankAccountsRes, companies, deleteBooks] = await Promise.all([
     saleQuery,
     supabase
       .from("partner")
@@ -97,6 +97,7 @@ export default async function SalesPage({
       .order("book")
       .order("is_primary", { ascending: false }),
     fetchAllCompanyProfiles(supabase),
+    fetchOwnerBooks(supabase),
   ]);
 
   const loaded = (salesRes.data as unknown as SaleListRow[]) ?? [];
@@ -146,6 +147,7 @@ export default async function SalesPage({
         companies={companies}
         view={view}
         gradeFilter={sp.grade ?? ""}
+        deleteBooks={deleteBooks}
       />
     </div>
   );

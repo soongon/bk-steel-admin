@@ -161,6 +161,7 @@ export function PurchaseTable({
   bankAccounts,
   sites,
   view,
+  deleteBooks,
 }: {
   purchases: PurchaseListRow[];
   partners: Partner[];
@@ -169,6 +170,8 @@ export function PurchaseTable({
   bankAccounts: BankAccount[];
   sites: SiteOption[];
   view: BookView;
+  /** 삭제할 수 있는 책(소유자인 책, 0105) — 그 책 매입에만 삭제 버튼을 낸다. */
+  deleteBooks: Book[];
 }) {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<PurchaseRow | null>(null);
@@ -356,9 +359,11 @@ export function PurchaseTable({
                         <Button size="icon-xs" variant="ghost" onClick={() => openEdit(p)} aria-label="수정">
                           <PencilIcon />
                         </Button>
-                        <Button size="icon-xs" variant="ghost" onClick={() => handleDelete(p)} aria-label="삭제">
-                          <Trash2Icon className="text-destructive" />
-                        </Button>
+                        {deleteBooks.includes(p.book) ? (
+                          <Button size="icon-xs" variant="ghost" onClick={() => handleDelete(p)} aria-label="삭제">
+                            <Trash2Icon className="text-destructive" />
+                          </Button>
+                        ) : null}
                       </div>
                     </TableCell>
                   </TableRow>

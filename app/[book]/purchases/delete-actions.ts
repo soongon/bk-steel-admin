@@ -42,7 +42,7 @@ export type PurchaseDeleteImpact = {
     partner_name: string;
     paid_on: string | null;
   };
-  /** 그 책 manager 이상 — 아니면 지울 수 없다(RPC 도 막는다). */
+  /** 그 책 소유자(owner) — 아니면 지울 수 없다(RPC 도 막는다, 0105). */
   canDelete: boolean;
   payments: Array<{ id: string; txn_on: string; amount_krw: number; account: string }>;
   paymentSum: number;
@@ -132,7 +132,7 @@ export async function getPurchaseDeleteImpact(
       .neq("id", purchaseId);
 
   const [roleRes, payRes, htRes, linesRes, sameRes, otherRes, noteRes] = await Promise.all([
-    supabase.rpc("current_user_has_book_role", { p_book: book, p_min_role: "manager" }),
+    supabase.rpc("current_user_has_book_role", { p_book: book, p_min_role: "owner" }),
     // 출금 — RPC(delete_purchase)가 옮기거나 지우는 것과 같은 조건(같은 책·매출/영수증 겸용 아님).
     supabase
       .from("bank_transaction")

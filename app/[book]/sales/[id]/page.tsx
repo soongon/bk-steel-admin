@@ -173,9 +173,11 @@ export default async function SaleDetailPage({
 
   // 사진(0099, 서명 URL) + 올릴 권한(그 책 staff 이상) + 메모 기록(0080, 시간순) + 지금 사용자(본인 메모·사진만 삭제 버튼) — 동시에.
   // 사용자는 getClaims(JWT 확인) — getUser 는 Auth 서버 왕복이 끝날 때까지 같은 클라이언트의 다른 쿼리를 붙잡는다.
-  const [docs, { data: canWriteDocs }, { data: memosData }, { data: claimsData }] = await Promise.all([
+  // 삭제 버튼은 그 책 소유자(owner)에게만(0105).
+  const [docs, { data: canWriteDocs }, { data: canDelete }, { data: memosData }, { data: claimsData }] = await Promise.all([
     listTradeDocs(supabase, "sale", id),
     supabase.rpc("current_user_has_book_role", { p_book: book, p_min_role: "staff" }),
+    supabase.rpc("current_user_has_book_role", { p_book: book, p_min_role: "owner" }),
     supabase
       .from("sale_memo")
       .select(MEMO_COLUMNS)
@@ -407,7 +409,7 @@ export default async function SaleDetailPage({
             sites={editSitesRes.data ?? []}
             companies={editCompanies}
           />
-          <SaleDeleteButton saleId={sale.id} docNo={sale.doc_no} listHref={`/${bookParam}/sales`} />
+          {canDelete === true ? <SaleDeleteButton saleId={sale.id} docNo={sale.doc_no} listHref={`/${bookParam}/sales`} /> : null}
         </div>
       </div>
 

@@ -1,3 +1,5 @@
+import { type SupabaseClient } from "@supabase/supabase-js";
+
 /**
  * 책(book) 도메인 상수
  *
@@ -95,4 +97,13 @@ export function canTransfer(from: Book, to: Book): TransferType | null {
   }
   // BK ↔ B: 금지
   return null;
+}
+
+/**
+ * 지금 사용자가 소유자(owner)인 책 — 매출·매입 삭제 버튼을 낼 책(0105: 삭제는 owner 만, manager 는 못 한다).
+ * user_book_role 은 본인 행만 보인다(RLS). 못 읽으면 빈 목록(버튼 숨김) — 실제 차단은 RPC 가 한다.
+ */
+export async function fetchOwnerBooks(supabase: SupabaseClient): Promise<Book[]> {
+  const { data } = await supabase.from("user_book_role").select("book").eq("role", "owner");
+  return (data ?? []).map((r) => r.book as Book).filter((b) => BOOKS.includes(b));
 }

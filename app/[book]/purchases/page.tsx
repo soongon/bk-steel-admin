@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
-import { type BookView, BOOK_VIEW_LABEL } from "@/lib/book";
+import { type BookView, BOOK_VIEW_LABEL, fetchOwnerBooks } from "@/lib/book";
 import { BookBadge } from "@/components/admin/book-badge";
 import { PurchaseTable, type PurchaseListRow } from "./purchase-table";
 
@@ -40,7 +40,7 @@ export default async function PurchasesPage({
   if (view !== "all") q = q.eq("book", view);
   if (origin === "hometax") q = q.eq("origin", "hometax");
 
-  const [purRes, partnersRes, itemsRes, rebarSpecsRes, bankAccountsRes, sitesRes] = await Promise.all([
+  const [purRes, partnersRes, itemsRes, rebarSpecsRes, bankAccountsRes, sitesRes, deleteBooks] = await Promise.all([
     q,
     supabase
       .from("partner")
@@ -73,6 +73,7 @@ export default async function PurchasesPage({
       .is("deleted_at", null)
       .eq("is_active", true)
       .order("name"),
+    fetchOwnerBooks(supabase),
   ]);
 
   const loaded = (purRes.data as unknown as PurchaseListRow[]) ?? [];
@@ -122,6 +123,7 @@ export default async function PurchasesPage({
         bankAccounts={bankAccountsRes.data ?? []}
         sites={sitesRes.data ?? []}
         view={view}
+        deleteBooks={deleteBooks}
       />
     </div>
   );
