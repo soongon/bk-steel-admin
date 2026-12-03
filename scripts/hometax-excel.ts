@@ -24,6 +24,7 @@ import { parsePopbillHometaxExcel } from "../lib/hometax/excel";
 import { alignPaymentToTotal, alignSaleToInvoice, applyReconcile, planReconcile, rollbackActions, type Action, type ReconcileReport } from "../lib/hometax/reconcile";
 import { applyBuy, classifyPartner, describeGroup, planBuy, type BuyReport } from "../lib/hometax/reconcile-buy";
 import { corpNumForBook } from "../lib/hometax/corp-num";
+import { jobDirection } from "../lib/hometax/upload-shared";
 import type { HometaxMatchStatus } from "../lib/hometax/types";
 
 function arg(name: string): string | undefined {
@@ -293,7 +294,7 @@ async function main() {
       .from("hometax_collection_job")
       .insert({
         book,
-        direction: "sell",
+        direction: jobDirection(parsed.rows),
         date_type: "W",
         from_date: parsed.dateRange?.from ?? new Date().toISOString().slice(0, 10),
         to_date: parsed.dateRange?.to ?? new Date().toISOString().slice(0, 10),
@@ -306,9 +307,11 @@ async function main() {
       .single();
     if (error || !job) throw new Error(`작업 기록 실패: ${error?.message}`);
     jobId = String(job.id);
+    // 쓰기 내역은 쓰는 즉시 이 배열에 담긴다 — 도중에 실패해도 그때까지 쓴 것을 작업에 남겨 --rollback 으로 되돌린다.
+    const actions: Action[] = [];
     try {
-      const actions = await applyReconcile(sb, book, parsed.rows, report, jobId, log);
-      actions.push(...(await applyBuy(sb, book, parsed.rows, buy, log)));
+      await applyReconcile(sb, book, parsed.rows, report, jobId, log, actions);
+      await applyBuy(sb, book, parsed.rows, buy, log, actions);
       await sb
         .from("hometax_collection_job")
         .update({
@@ -321,7 +324,7 @@ async function main() {
         .eq("id", jobId);
       log(`반영 완료 — 작업 ${jobId} · 쓰기 ${actions.length}건. 되돌리기: npx tsx scripts/hometax-excel.ts --rollback ${jobId}`);
     } catch (e) {
-      await sb.from("hometax_collection_job").update({ state: "failed", error: (e as Error).message, finished_at: new Date().toISOString() }).eq("id", jobId);
+      await sb.from("hometax_collection_job").update({ state: "failed", error: (e as Error).message, details: { actions }, finished_at: new Date().toISOString() }).eq("id", jobId);
       throw e;
     }
   }

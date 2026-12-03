@@ -6,7 +6,9 @@ import { HOMETAX_MATCH_STATUS_LABEL, type HometaxDirection, type HometaxInvoiceR
 import { BookBadge } from "@/components/admin/book-badge";
 import { ClassifyButtons } from "./classify-buttons";
 import { ClosePurchaseInvoiceButton } from "./close-purchase-invoice-button";
+import { ConfirmInvoiceButton } from "./confirm-invoice-button";
 import { RollbackJobButton } from "./rollback-button";
+import { isStalledJob } from "@/lib/hometax/upload-shared";
 
 type PendingRow = Pick<
   HometaxInvoiceRow,
@@ -27,7 +29,7 @@ const PENDING_LIMIT = 200;
 /**
  * 홈택스 수집본 처리 패널 — 옛 '홈택스 대사' 화면에서 사람이 해야 하던 일만 매입·매출 화면으로 옮긴 것.
  * · 매입: 지운 매입의 계산서 [정리 완료] · 분류 대기 [재고 매입]/[비용]
- * · 매출·매입 공통: 확인이 필요한 수집본(미매칭·후보·불일치) · 엑셀 업로드 이력과 [되돌리기](허용 계정만)
+ * · 매출·매입 공통: 확인이 필요한 수집본(미매칭·후보·불일치)과 [확인 완료] · 엑셀 업로드 이력과 [되돌리기](허용 계정만)
  * 처리할 것도 이력도 없으면 아무것도 그리지 않는다. B계좌는 홈택스 대상이 아니다.
  */
 export async function HometaxPanel({ view, direction, canRollback }: { view: BookView; direction: HometaxDirection; canRollback: boolean }) {
@@ -120,8 +122,8 @@ export async function HometaxPanel({ view, direction, canRollback }: { view: Boo
             {pending.length >= PENDING_LIMIT ? "+" : ""}건
             <span className="ml-2 text-xs font-normal text-muted-foreground">
               {direction === "buy"
-                ? "분류 대기는 [재고 매입]/[비용]을 누르면 매입·영수증이 만들어집니다."
-                : "시스템 매출과 맞지 않는 계산서입니다 — 매출을 등록·수정한 뒤 엑셀을 다시 올리면 정리됩니다."}
+                ? "분류 대기는 [재고 매입]/[비용]을 누르면 매입·영수증이 만들어집니다. 그 밖은 매입을 고친 뒤 엑셀을 다시 올리거나, 볼 것만 봤으면 [확인 완료]."
+                : "시스템 매출과 맞지 않는 계산서입니다 — 매출을 등록·수정한 뒤 엑셀을 다시 올리면 정리됩니다. 수정세금계산서처럼 볼 것만 봤으면 [확인 완료]."}
             </span>
           </summary>
           <ul className="flex max-h-80 flex-col divide-y overflow-auto border-t text-sm">
@@ -148,6 +150,7 @@ export async function HometaxPanel({ view, direction, canRollback }: { view: Boo
                           {r.notes}
                         </span>
                       ) : null}
+                      <ConfirmInvoiceButton id={r.id} label={`${party?.name ?? "거래처"} ${r.write_date} ${fmtKrw(Number(r.total_amount))}`} />
                     </>
                   )}
                 </li>
@@ -161,35 +164,39 @@ export async function HometaxPanel({ view, direction, canRollback }: { view: Boo
         <details className="rounded-lg border bg-card">
           <summary className="cursor-pointer px-3 py-2 text-sm text-muted-foreground">홈택스 {dirLabel} 엑셀 업로드 이력 (최근 {jobs.length}건)</summary>
           <ul className="flex flex-col divide-y border-t text-xs">
-            {jobs.map((j) => (
-              <li key={j.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
-                <span className="tabular-nums">{fmtKstDateTime(j.requested_at)}</span>
-                <span>{BOOK_LABEL[j.book]}</span>
-                <span className="tabular-nums text-muted-foreground">
-                  {j.from_date} ~ {j.to_date}
-                </span>
-                <span
-                  className={`inline-flex h-5 items-center rounded-full px-2 ${
-                    j.state === "done"
-                      ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
-                      : j.state === "failed"
-                        ? "bg-red-100 text-red-700 dark:bg-red-950/50 dark:text-red-300"
-                        : "bg-zinc-100 text-zinc-700 dark:bg-zinc-800/60 dark:text-zinc-300"
-                  }`}
-                >
-                  {j.state === "done" ? "완료" : j.state === "failed" ? "실패" : j.state === "rolled_back" ? "되돌림" : "진행"}
-                </span>
-                <span className={`min-w-0 flex-1 truncate ${j.error ? "text-destructive" : "text-muted-foreground"}`}>
-                  {j.error ?? `${j.file_name ?? "엑셀"} · ${j.found ?? 0}건 · 신규 ${j.inserted ?? 0}`}
-                </span>
-                {canRollback && (j.state === "done" || j.state === "failed") ? (
-                  <RollbackJobButton
-                    jobId={j.id}
-                    label={`${fmtKstDateTime(j.requested_at)} · ${BOOK_LABEL[j.book]} · ${j.file_name ?? "엑셀"} · ${j.from_date} ~ ${j.to_date} · ${j.found ?? 0}건`}
-                  />
-                ) : null}
-              </li>
-            ))}
+            {jobs.map((j) => {
+              // 서버가 끊겨(시간 초과 등) '진행'으로 남은 작업 — 중간 저장된 쓰기 내역으로 되돌릴 수 있다.
+              const stalled = isStalledJob(j);
+              return (
+                <li key={j.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+                  <span className="tabular-nums">{fmtKstDateTime(j.requested_at)}</span>
+                  <span>{BOOK_LABEL[j.book]}</span>
+                  <span className="tabular-nums text-muted-foreground">
+                    {j.from_date} ~ {j.to_date}
+                  </span>
+                  <span
+                    className={`inline-flex h-5 items-center rounded-full px-2 ${
+                      j.state === "done"
+                        ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+                        : j.state === "failed" || stalled
+                          ? "bg-red-100 text-red-700 dark:bg-red-950/50 dark:text-red-300"
+                          : "bg-zinc-100 text-zinc-700 dark:bg-zinc-800/60 dark:text-zinc-300"
+                    }`}
+                  >
+                    {j.state === "done" ? "완료" : j.state === "failed" ? "실패" : j.state === "rolled_back" ? "되돌림" : stalled ? "중단" : "진행"}
+                  </span>
+                  <span className={`min-w-0 flex-1 truncate ${j.error ? "text-destructive" : "text-muted-foreground"}`}>
+                    {j.error ?? (stalled ? `${j.file_name ?? "엑셀"} · 반영 도중 끊겼습니다 — 되돌린 뒤 다시 올려 주세요` : `${j.file_name ?? "엑셀"} · ${j.found ?? 0}건 · 신규 ${j.inserted ?? 0}`)}
+                  </span>
+                  {canRollback && (j.state === "done" || j.state === "failed" || stalled) ? (
+                    <RollbackJobButton
+                      jobId={j.id}
+                      label={`${fmtKstDateTime(j.requested_at)} · ${BOOK_LABEL[j.book]} · ${j.file_name ?? "엑셀"} · ${j.from_date} ~ ${j.to_date} · ${j.found ?? 0}건`}
+                    />
+                  ) : null}
+                </li>
+              );
+            })}
           </ul>
         </details>
       ) : null}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { unstable_isUnrecognizedActionError, useRouter } from "next/navigation";
 import { FileSpreadsheetIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { BOOK_LABEL, type BookView } from "@/lib/book";
 import { fmtKrw } from "@/lib/format";
 import type { HometaxDirection } from "@/lib/hometax/types";
-import { HOMETAX_CASE_LABEL, type UploadCaseTone, type UploadPreview } from "@/lib/hometax/upload-shared";
+import { HOMETAX_CASE_LABEL, HOMETAX_UPLOAD_MAX_BYTES, type UploadCaseTone, type UploadPreview } from "@/lib/hometax/upload-shared";
 import { applyHometaxExcel, previewHometaxExcel } from "./upload-actions";
 
 const TONE_CLS: Record<UploadCaseTone, string> = {
@@ -18,6 +18,13 @@ const TONE_CLS: Record<UploadCaseTone, string> = {
   skip: "bg-zinc-100 text-zinc-500 dark:bg-zinc-800/60 dark:text-zinc-400",
 };
 const caseInfo = (c: string) => HOMETAX_CASE_LABEL[c] ?? { label: c, tone: "review" as const };
+
+/** 서버 액션 호출 자체가 실패했을 때(연결 끊김·새 배포·시간 초과) — 화면 오류 대신 안내로. */
+function actionError(e: unknown): string {
+  return unstable_isUnrecognizedActionError(e)
+    ? "새 버전이 배포됐습니다 — 새로고침한 뒤 다시 해 주세요."
+    : "요청이 실패했습니다 — 연결을 확인하고 다시 해 주세요.";
+}
 
 /** 요약 한 줄 — "매입 생성 3 · 분류 대기 10" */
 function summaryLine(summary: Record<string, number>): string {
@@ -62,11 +69,20 @@ export function HometaxUploadButton({ view, direction }: { view: BookView; direc
   function runPreview(f: File) {
     setError(null);
     setPreview(null);
+    // 서버 액션 상한(4MB)을 넘는 파일은 요청 자체가 거부되므로 보내기 전에 막는다(서버도 같은 값으로 검사).
+    if (f.size > HOMETAX_UPLOAD_MAX_BYTES) {
+      setError("파일이 너무 큽니다(3MB 초과) — 기간을 나눠 내려받아 주세요.");
+      return;
+    }
     setPhase("preview");
     start(async () => {
-      const r = await previewHometaxExcel(form(f));
-      if (r.ok) setPreview(r.preview);
-      else setError(r.error);
+      try {
+        const r = await previewHometaxExcel(form(f));
+        if (r.ok) setPreview(r.preview);
+        else setError(r.error);
+      } catch (e) {
+        setError(actionError(e));
+      }
       setPhase(null);
     });
   }
@@ -75,7 +91,16 @@ export function HometaxUploadButton({ view, direction }: { view: BookView; direc
     setError(null);
     setPhase("apply");
     start(async () => {
-      const r = await applyHometaxExcel(form(file));
+      let r: Awaited<ReturnType<typeof applyHometaxExcel>>;
+      try {
+        r = await applyHometaxExcel(form(file));
+      } catch (e) {
+        // 응답을 못 받았을 뿐 서버에서는 반영됐을 수 있다 — 이력을 보고 판단하게 한다.
+        setPhase(null);
+        setError(`${actionError(e)} 반영이 일부 됐을 수 있으니 이 화면의 엑셀 업로드 이력을 먼저 확인하세요.`);
+        router.refresh();
+        return;
+      }
       setPhase(null);
       if (!r.ok) {
         setError(r.error);

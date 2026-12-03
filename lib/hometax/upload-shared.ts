@@ -15,6 +15,26 @@ export function canUploadHometaxExcel(email: string | null | undefined): boolean
 
 export const HOMETAX_UPLOAD_MAX_BYTES = 3 * 1024 * 1024; // 서버 액션 상한(next.config 4mb) 안쪽
 
+/**
+ * 작업(hometax_collection_job) 방향 — 올린 화면이 있으면 그 방향, 없으면(스크립트) 행이 더 많은 쪽.
+ * 업로드 이력은 방향으로 나눠 매출·매입 화면에 보여 주므로, 매입 파일이 매출 이력에 가지 않게 한다.
+ */
+export function jobDirection(rows: ReadonlyArray<{ insert: { direction: HometaxDirection } }>, expect?: HometaxDirection): HometaxDirection {
+  if (expect) return expect;
+  const sell = rows.filter((r) => r.insert.direction === "sell").length;
+  return sell > rows.length - sell ? "sell" : "buy";
+}
+
+/** 이 시간이 지나도록 '진행'인 엑셀 작업은 서버가 끊긴 것(시간 초과 등)으로 본다 — 라우트 상한(maxDuration 120초)보다 넉넉히. */
+export const HOMETAX_JOB_STALE_MS = 5 * 60 * 1000;
+
+/** 끊긴 작업인지 — '진행' 상태로 HOMETAX_JOB_STALE_MS 넘게 남은 작업. 되돌리기를 허용한다. */
+export function isStalledJob(job: { state: string; requested_at: string | null | undefined }, now: number = Date.now()): boolean {
+  if (job.state !== "running" || !job.requested_at) return false;
+  const t = Date.parse(job.requested_at);
+  return Number.isFinite(t) && now - t > HOMETAX_JOB_STALE_MS;
+}
+
 /** 케이스 → 화면 표시. auto: 반영 시 자동 처리 / review: 수집본만 쌓고 사람이 확인 / skip: 이미 처리됨 */
 export type UploadCaseTone = "auto" | "review" | "skip";
 export const HOMETAX_CASE_LABEL: Record<string, { label: string; tone: UploadCaseTone }> = {

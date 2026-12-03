@@ -386,7 +386,10 @@ export async function planReconcile(
   return { decisions, systemOnly, summary };
 }
 
-/** 결정을 실제로 반영한다. 모든 쓰기를 actions 로 돌려준다(작업 details 에 저장 → 롤백). */
+/**
+ * 결정을 실제로 반영한다. 모든 쓰기를 actions 에 쓰는 즉시 담아 돌려준다(작업 details 에 저장 → 롤백).
+ * actions 를 넘기면 그 배열에 이어 담는다 — 도중에 실패(throw)해도 그때까지 쓴 내역이 호출처에 남아 되돌릴 수 있다.
+ */
 export async function applyReconcile(
   sb: SupabaseClient,
   book: Book,
@@ -394,8 +397,8 @@ export async function applyReconcile(
   report: ReconcileReport,
   jobId: string,
   log: (m: string) => void = () => {},
+  actions: Action[] = [],
 ): Promise<Action[]> {
-  const actions: Action[] = [];
   const byNts = new Map(rows.map((r) => [r.insert.nts_confirm_num, r]));
 
   // 1) 수집본 upsert — 새 행만 insert(이전 상태 보존을 위해 기존 행은 수집 컬럼만 갱신)

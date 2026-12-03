@@ -33,6 +33,7 @@ test("되돌리기 — 없는 작업·엑셀이 아닌 작업·이미 되돌린 
     [{ source: "cron" }, /엑셀 업로드 작업만/],
     [{ state: "rolled_back" }, /이미 되돌린/],
     [{ state: "running" }, /진행 중/],
+    [{ state: "running", requested_at: new Date(Date.now() - 60_000).toISOString() }, /진행 중/], // 방금 시작한 작업
   ] as const) {
     const f = fakeSb(job(over));
     await assert.rejects(rollbackUploadJob(f.sb, "j1"), re);
@@ -40,9 +41,10 @@ test("되돌리기 — 없는 작업·엑셀이 아닌 작업·이미 되돌린 
   }
 });
 
-test("되돌리기 — 완료·실패 작업은 되돌리고 rolled_back 으로 표시", async () => {
-  for (const state of ["done", "failed"]) {
-    const f = fakeSb(job({ state, details: state === "failed" ? null : { actions: [] } }));
+test("되돌리기 — 완료·실패·끊긴(오래 '진행'인) 작업은 되돌리고 rolled_back 으로 표시", async () => {
+  const longAgo = new Date(Date.now() - 10 * 60_000).toISOString();
+  for (const state of ["done", "failed", "running"]) {
+    const f = fakeSb(job({ state, details: state === "failed" ? null : { actions: [] }, requested_at: longAgo }));
     const r = await rollbackUploadJob(f.sb, "j1");
     assert.deepEqual({ fileName: r.fileName, writes: r.writes, kept: r.kept }, { fileName: "a.xlsx", writes: 0, kept: [] });
     assert.equal(f.updates.length, 1);

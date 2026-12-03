@@ -120,7 +120,7 @@ export async function getSaleDeleteImpact(
   if (!s) return { ok: false, error: "매출을 찾을 수 없습니다(이미 삭제됐을 수 있습니다)." };
   const book = s.book as Book;
 
-  // 팝빌 발행 직후엔 승인번호가 비어 있다 — 지운 뒤엔 상세(상태 조회)가 없으니 지금 받아 둔다(홈택스 대사가 번호로 알아본다).
+  // 팝빌 발행 직후엔 승인번호가 비어 있다 — 지운 뒤엔 상세(상태 조회)가 없으니 지금 받아 둔다(홈택스 엑셀 업로드가 번호로 알아본다).
   const { data: pending } = await supabase
     .from("tax_invoice")
     .select("id")

@@ -111,7 +111,7 @@ export function CloseOrphanInvoiceButton({
                   value={nts}
                   maxLength={40}
                   onChange={(e) => setNts(e.target.value)}
-                  placeholder="24자리 — 홈택스 대사가 이 번호로 알아보고 매출을 되살리지 않습니다"
+                  placeholder="24자리 — 홈택스 엑셀 업로드가 이 번호로 알아보고 매출을 되살리지 않습니다"
                 />
                 {ntsInvalid ? <span className="text-xs text-destructive">승인번호는 영문·숫자 24자리입니다(하이픈은 빼도 됩니다).</span> : null}
               </label>
@@ -141,7 +141,7 @@ export function CloseOrphanInvoiceButton({
   );
 }
 
-/** 지운 매출에 남은 팝빌 계산서의 승인번호를 다시 받아 온다(발행 직후 지워 번호가 비어 있을 때 — 홈택스 대사가 번호로 알아본다). */
+/** 지운 매출에 남은 팝빌 계산서의 승인번호를 다시 받아 온다(발행 직후 지워 번호가 비어 있을 때 — 홈택스 엑셀 업로드가 번호로 알아본다). */
 export function RefreshOrphanInvoiceButton({ saleId }: { saleId: string }) {
   const [pending, startTransition] = useTransition();
   return (

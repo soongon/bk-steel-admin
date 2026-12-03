@@ -553,8 +553,15 @@ export async function createPurchaseFromInvoice(sb: SupabaseClient, book: Book, 
   return { purchaseId, docNo };
 }
 
-export async function applyBuy(sb: SupabaseClient, book: Book, rows: ExcelInvoiceRow[], report: BuyReport, log: (m: string) => void = () => {}): Promise<Action[]> {
-  const actions: Action[] = [];
+/** actions 를 넘기면 그 배열에 이어 담는다 — 도중에 실패(throw)해도 그때까지 쓴 내역이 호출처에 남는다(applyReconcile 과 같음). */
+export async function applyBuy(
+  sb: SupabaseClient,
+  book: Book,
+  rows: ExcelInvoiceRow[],
+  report: BuyReport,
+  log: (m: string) => void = () => {},
+  actions: Action[] = [],
+): Promise<Action[]> {
   const byNts = new Map(rows.map((r) => [r.insert.nts_confirm_num, r]));
   // 결정에만 있는 승인번호(DB 에만 있던 (−) 후보)·묶음의 당초 장도 이전 상태를 읽어 둔다.
   const ntsList = [...new Set([...rows.map((r) => r.insert.nts_confirm_num), ...report.decisions.flatMap((d) => [d.nts, ...(d.group ? [d.group.origNts] : [])])])];

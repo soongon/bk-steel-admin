@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { applyBuy, classifyPartner, planBuy, type SupplyKind } from "@/lib/hometax/reconcile-buy";
+import type { Action } from "@/lib/hometax/reconcile";
 import type { HometaxInvoiceInsert, HometaxMatchStatus } from "@/lib/hometax/types";
 import type { ExcelInvoiceRow } from "@/lib/hometax/excel";
 
@@ -32,18 +33,20 @@ export async function classifyAndProcess(nts: string, kind: SupplyKind): Promise
     .insert({ book, direction: "buy", date_type: "W", from_date: inv.write_date, to_date: inv.write_date, state: "running", source: "manual", file_name: `classify ${inv.supplier?.name ?? ""} → ${kind}`, requested_by: user.id })
     .select("id")
     .single();
+  // 쓰기 내역은 쓰는 즉시 담긴다 — 도중에 실패해도 그때까지 쓴 것을 작업에 남긴다(scripts/hometax-excel.ts --rollback).
+  const actions: Action[] = [];
   try {
-    const actions = [await classifyPartner(supabase, inv.supplier?.biz_no || inv.supplier?.name || "", kind)];
+    actions.push(await classifyPartner(supabase, inv.supplier?.biz_no || inv.supplier?.name || "", kind));
     const row: ExcelInvoiceRow = { rowNo: 0, insert: inv as unknown as HometaxInvoiceInsert, collectType: null, popbillMatched: null };
     const existing = new Map<string, HometaxMatchStatus>(); // 이 행은 다시 판정한다
     const report = await planBuy(supabase, book, [row], existing);
-    actions.push(...(await applyBuy(supabase, book, [row], report)));
+    await applyBuy(supabase, book, [row], report, undefined, actions);
     if (job) await supabase.from("hometax_collection_job").update({ state: "done", found: 1, updated: 1, details: { actions, summary: report.summary }, finished_at: new Date().toISOString() }).eq("id", job.id);
     for (const b of ["all", book]) for (const p of ["purchases", "receipts"]) revalidatePath(`/${b}/${p}`);
     const d = report.decisions[0];
     return { ok: true, message: d ? d.note : "처리됨" };
   } catch (e) {
-    if (job) await supabase.from("hometax_collection_job").update({ state: "failed", error: (e as Error).message, finished_at: new Date().toISOString() }).eq("id", job.id);
+    if (job) await supabase.from("hometax_collection_job").update({ state: "failed", error: (e as Error).message, details: { actions }, finished_at: new Date().toISOString() }).eq("id", job.id);
     return { ok: false, error: e instanceof Error ? e.message : "처리 실패" };
   }
 }
@@ -65,5 +68,41 @@ export async function closeDeletedPurchaseInvoice(hometaxInvoiceId: string, note
     };
   }
   for (const b of ["all", "bk", "sl"]) revalidatePath(`/${b}/purchases`);
+  return { ok: true };
+}
+
+/**
+ * '확인 필요' 수집본 [확인 완료] — 사람이 보고 넘기기로 한 계산서(수정세금계산서·중복 의심 등)를 목록에서 뺀다.
+ * 수집본은 국세청 기록 그대로 남고 상태만 '무시'가 된다 — 다음 엑셀 업로드도 이미 처리된 것으로 건너뛴다(planReconcile·planBuy).
+ * 매입 '분류 대기'는 [재고 매입]/[비용]으로 처리해야 하므로 받지 않는다. 권한은 RLS(그 책 staff 이상).
+ */
+export async function confirmHometaxInvoice(id: string, note: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const supabase = await createClient();
+  const { data: inv, error } = await supabase
+    .from("hometax_invoice")
+    .select("id, direction, match_status, notes, purchase_id, receipt_id, sale_id")
+    .eq("id", id)
+    .is("deleted_at", null)
+    .maybeSingle();
+  if (error || !inv) return { ok: false, error: "수집본을 찾을 수 없습니다." };
+  if (!["unmatched", "candidate", "mismatch"].includes(String(inv.match_status))) {
+    return { ok: false, error: "이미 처리된 계산서입니다 — 화면을 새로고침하세요." };
+  }
+  const prevNotes = String(inv.notes ?? "");
+  if (inv.direction === "buy" && inv.match_status === "candidate" && prevNotes.startsWith("분류 대기")) {
+    return { ok: false, error: "분류 대기 건은 [재고 매입] 또는 [비용]으로 처리해 주세요." };
+  }
+  const reason = note.trim().slice(0, 300);
+  const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" });
+  const head = `확인 완료(${today})${reason ? ` — ${reason}` : ""}`;
+  const { data: done, error: uErr } = await supabase
+    .from("hometax_invoice")
+    .update({ match_status: "ignored", ignore_reason: reason || "확인 완료", notes: prevNotes ? `${head} | ${prevNotes}` : head })
+    .eq("id", id)
+    .in("match_status", ["unmatched", "candidate", "mismatch"])
+    .select("id");
+  if (uErr) return { ok: false, error: uErr.message };
+  if (!done || done.length === 0) return { ok: false, error: "권한이 없거나 이미 처리된 계산서입니다." };
+  for (const b of ["all", "bk", "sl"]) for (const p of ["sales", "purchases"]) revalidatePath(`/${b}/${p}`);
   return { ok: true };
 }

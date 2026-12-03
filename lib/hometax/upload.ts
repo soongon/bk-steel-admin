@@ -2,7 +2,7 @@
  * 홈택스 엑셀 업로드(화면) — 팝빌에서 내려받은 "홈택스 전자세금계산서 목록" 엑셀을 읽어 미리보기(쓰기 없음)·반영한다.
  * scripts/hometax-excel.ts 와 같은 흐름(parse → planReconcile/planBuy → applyReconcile/applyBuy)이고, 작업 1건으로 기록해 되돌릴 수 있다.
  * 방향(매출/매입)은 행마다 우리 사업자번호로 판정하므로 매입 파일·매출 파일·섞인 파일 모두 같은 입구로 받는다.
- * 호출처: app/[book]/hometax/upload-actions.ts (허용 계정만 — canUploadHometaxExcel).
+ * 호출처: components/hometax/upload-actions.ts (허용 계정만 — canUploadHometaxExcel).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Book } from "@/lib/book";
@@ -11,7 +11,7 @@ import { parsePopbillHometaxExcel, type ExcelParseResult } from "./excel";
 import { applyReconcile, planReconcile, rollbackActions, type Action, type ReconcileReport } from "./reconcile";
 import { applyBuy, describeGroup, planBuy, type BuyReport } from "./reconcile-buy";
 import type { HometaxDirection, HometaxMatchStatus } from "./types";
-import type { UploadPreview, UploadPreviewRow } from "./upload-shared";
+import { isStalledJob, jobDirection, type UploadPreview, type UploadPreviewRow } from "./upload-shared";
 
 type Planned = { book: Book; parsed: ExcelParseResult; report: ReconcileReport; buy: BuyReport };
 
@@ -117,6 +117,8 @@ export async function previewExcelUpload(sb: SupabaseClient, books: Book[], file
   return toPreview(await plan(sb, books, file, expect), fileName);
 }
 
+const CHECKPOINT_MS = 3000;
+
 export type UploadApplyResult = { preview: UploadPreview; jobId: string; inserted: number; writes: number };
 
 /** 반영 — 수집본 저장 + 매출 대사 + 매입 연결·생성. 작업(hometax_collection_job) 1건에 쓰기 내역을 남긴다(되돌리기용). */
@@ -130,12 +132,11 @@ export async function applyExcelUpload(
 ): Promise<UploadApplyResult> {
   const p = await plan(sb, books, file, expect);
   const today = new Date().toISOString().slice(0, 10);
-  const sellCount = p.parsed.rows.filter((r) => r.insert.direction === "sell").length;
   const { data: job, error } = await sb
     .from("hometax_collection_job")
     .insert({
       book: p.book,
-      direction: sellCount > 0 ? "sell" : "buy",
+      direction: jobDirection(p.parsed.rows, expect),
       date_type: "W",
       from_date: p.parsed.dateRange?.from ?? today,
       to_date: p.parsed.dateRange?.to ?? today,
@@ -149,20 +150,36 @@ export async function applyExcelUpload(
     .single();
   if (error || !job) throw new Error(`작업 기록 실패: ${error?.message ?? "알 수 없는 오류"}`);
   const jobId = String(job.id);
+  // 쓰기 내역은 쓰는 즉시 이 배열에 담긴다(applyReconcile·applyBuy 가 이어 담는다) — 도중에 실패해도 그때까지 쓴 것이 남는다.
   const actions: Action[] = [];
+  // 서버가 끊겨도(시간 초과 등) 되돌릴 수 있게, 진행 중에도 몇 초마다 쓰기 내역을 작업에 저장해 둔다.
+  // 끊긴 작업은 '진행'으로 남고 HOMETAX_JOB_STALE_MS 뒤부터 되돌릴 수 있다(마지막 몇 초의 쓰기는 기록에 없을 수 있다).
+  let saved = 0;
+  let saving: Promise<unknown> = Promise.resolve();
+  const timer = setInterval(() => {
+    if (actions.length === saved) return;
+    saved = actions.length;
+    saving = saving.then(() => sb.from("hometax_collection_job").update({ details: { actions: [...actions] } }).eq("id", jobId).eq("state", "running"));
+  }, CHECKPOINT_MS);
+  const stopCheckpoint = async () => {
+    clearInterval(timer);
+    await saving.catch(() => undefined); // 늦게 끝난 중간 저장이 최종 기록을 덮지 않게 기다린다
+  };
   try {
-    actions.push(...(await applyReconcile(sb, p.book, p.parsed.rows, p.report, jobId)));
-    actions.push(...(await applyBuy(sb, p.book, p.parsed.rows, p.buy)));
+    await applyReconcile(sb, p.book, p.parsed.rows, p.report, jobId, undefined, actions);
+    await applyBuy(sb, p.book, p.parsed.rows, p.buy, undefined, actions);
   } catch (e) {
-    // 중간까지 쓴 내역도 남긴다 — 실패한 작업도 scripts/hometax-excel.ts --rollback 으로 되돌릴 수 있게.
+    await stopCheckpoint();
+    // 중간까지 쓴 내역을 남긴다 — 실패한 작업도 [되돌리기]·scripts/hometax-excel.ts --rollback 으로 되돌릴 수 있게.
     await sb
       .from("hometax_collection_job")
       .update({ state: "failed", error: (e as Error).message, details: { actions }, finished_at: new Date().toISOString() })
       .eq("id", jobId);
     throw e;
   }
+  await stopCheckpoint();
   const inserted = actions.filter((a) => a.type === "invoice_insert").length;
-  await sb
+  const { error: doneErr } = await sb
     .from("hometax_collection_job")
     .update({
       state: "done",
@@ -172,6 +189,8 @@ export async function applyExcelUpload(
       finished_at: new Date().toISOString(),
     })
     .eq("id", jobId);
+  // 반영은 끝났는데 기록만 못 남긴 경우 — 작업이 '진행'으로 남아 되돌리기가 늦어지므로 알린다.
+  if (doneErr) throw new Error(`반영은 끝났지만 작업 기록을 마무리하지 못했습니다: ${doneErr.message}`);
   return { preview: toPreview(p, fileName), jobId, inserted, writes: actions.length };
 }
 
@@ -183,11 +202,13 @@ export type UploadRollbackResult = { fileName: string | null; writes: number; ke
  * 그 뒤 결제가 붙었거나 지운 거래에 연결된 것은 남기고 kept 로 알린다.
  */
 export async function rollbackUploadJob(adminSb: SupabaseClient, jobId: string): Promise<UploadRollbackResult> {
-  const { data: job, error } = await adminSb.from("hometax_collection_job").select("id, state, source, details, file_name").eq("id", jobId).maybeSingle();
+  const { data: job, error } = await adminSb.from("hometax_collection_job").select("id, state, source, details, file_name, requested_at").eq("id", jobId).maybeSingle();
   if (error || !job) throw new Error(`작업을 찾을 수 없습니다${error ? `: ${error.message}` : ""}`);
   if (job.source !== "excel") throw new Error("엑셀 업로드 작업만 되돌릴 수 있습니다.");
   if (job.state === "rolled_back") throw new Error("이미 되돌린 작업입니다.");
-  if (job.state !== "done" && job.state !== "failed") throw new Error("아직 진행 중인 작업입니다 — 잠시 뒤 다시 해 주세요.");
+  // 끊긴 작업('진행'으로 오래 남은 것)은 중간 저장된 쓰기 내역으로 되돌린다.
+  const stalled = isStalledJob({ state: String(job.state), requested_at: job.requested_at as string | null });
+  if (job.state !== "done" && job.state !== "failed" && !stalled) throw new Error("아직 진행 중인 작업입니다 — 잠시 뒤 다시 해 주세요.");
   const actions = ((job.details as { actions?: Action[] } | null)?.actions ?? []) as Action[];
   const logs: string[] = [];
   await rollbackActions(adminSb, actions, (m) => logs.push(m));

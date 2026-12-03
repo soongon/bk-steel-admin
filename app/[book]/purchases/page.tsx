@@ -20,8 +20,9 @@ export default async function PurchasesPage({
   const { origin } = await searchParams; // hometax = 홈택스 매입 수집본에서 자동 생성(0092)
   const view = book as BookView;
   const supabase = await createClient();
-  // 홈택스 엑셀 업로드·되돌리기는 허용 계정만(서버 액션도 같은 검사). 업로드 버튼은 전체 보기에서만.
-  const canHometax = canUploadHometaxExcel((await supabase.auth.getUser()).data.user?.email);
+  // 홈택스 엑셀 업로드·되돌리기는 허용 계정만 — 여기는 버튼을 낼지만 정하므로 getClaims(JWT 확인)로 충분하다.
+  // 실제 차단은 서버 액션이 getUser 로 다시 한다. 업로드 버튼은 전체 보기에서만.
+  const canHometax = canUploadHometaxExcel((await supabase.auth.getClaims()).data?.claims.email as string | undefined);
   const canUpload = view === "all" && canHometax;
 
   let q = supabase
