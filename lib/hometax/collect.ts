@@ -1,6 +1,6 @@
 /**
  * 홈택스 수집 오케스트레이터 — 한 책·한 방향·한 기간을 팝빌에 요청해 hometax_invoice 에 upsert 하고 작업 이력을 남긴다.
- * 호출처: scripts/hometax-collect.ts(크론, 서비스 롤) · app/[book]/hometax/actions.ts([지금 수집], 로그인 사용자 — RLS staff).
+ * 호출처: app/[book]/hometax/actions.ts([지금 수집], 로그인 사용자 — RLS staff). 매일 자동 수집(크론)은 2026-12-03 제거.
  * 수집 컬럼만 upsert 하므로 대사 컬럼(match_status·sale_id…)은 건드리지 않는다.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";

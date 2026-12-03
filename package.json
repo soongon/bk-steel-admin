@@ -10,7 +10,6 @@
     "migrate:may-data": "tsx scripts/migrate-may-data.ts",
     "migrate:may-data:dry": "tsx scripts/migrate-may-data.ts --dry-run",
     "radar:collect": "tsx scripts/radar-collect.ts",
-    "hometax:collect": "tsx scripts/hometax-collect.ts",
     "hometax:excel": "tsx scripts/hometax-excel.ts",
     "test": "node --import tsx --test tests/*.test.ts",
     "radar:collect:dry": "tsx scripts/radar-collect.ts --dry-run",
