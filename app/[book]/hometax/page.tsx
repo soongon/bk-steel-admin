@@ -16,6 +16,7 @@ import { BookBadge } from "@/components/admin/book-badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { HometaxCollectButton } from "./collect-button";
 import { HometaxUploadButton } from "./upload-button";
+import { RollbackJobButton } from "./rollback-button";
 import { ClassifyButtons } from "./classify-buttons";
 import { ClosePurchaseInvoiceButton } from "./close-purchase-invoice-button";
 import { looksLikeInventory } from "@/lib/hometax/reconcile-buy";
@@ -100,7 +101,7 @@ export default async function HometaxPage({
       .order("nts_confirm_num", { ascending: false }),
     supabase
       .from("hometax_collection_job")
-      .select("id, book, direction, job_id, date_type, from_date, to_date, state, found, inserted, updated, error, source, requested_at, finished_at")
+      .select("id, book, direction, job_id, date_type, from_date, to_date, state, found, inserted, updated, error, source, file_name, requested_at, finished_at")
       .in("book", books)
       .order("requested_at", { ascending: false })
       .limit(8),
@@ -352,6 +353,7 @@ export default async function HometaxPage({
                   <TableHead className="w-16">출처</TableHead>
                   <TableHead className="w-20">상태</TableHead>
                   <TableHead>결과</TableHead>
+                  {canUpload ? <TableHead className="w-20" /> : null}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -380,6 +382,16 @@ export default async function HometaxPage({
                     <TableCell className={j.error ? "text-destructive" : "text-muted-foreground"}>
                       {j.error ?? (j.state === "done" ? `${j.found ?? 0}건 · 신규 ${j.inserted ?? 0} · 갱신 ${j.updated ?? 0}` : "—")}
                     </TableCell>
+                    {canUpload ? (
+                      <TableCell className="text-right">
+                        {j.source === "excel" && (j.state === "done" || j.state === "failed") ? (
+                          <RollbackJobButton
+                            jobId={j.id}
+                            label={`${fmtKstDateTime(j.requested_at)} · ${BOOK_LABEL[j.book]} · ${j.file_name ?? "엑셀"} · ${j.from_date} ~ ${j.to_date} · ${j.found ?? 0}건`}
+                          />
+                        ) : null}
+                      </TableCell>
+                    ) : null}
                   </TableRow>
                 ))}
               </TableBody>

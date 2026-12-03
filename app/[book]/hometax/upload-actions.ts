@@ -1,10 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import { createClient as createAdminClient, type SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { type Book, isValidBook } from "@/lib/book";
-import { applyExcelUpload, previewExcelUpload } from "@/lib/hometax/upload";
+import { applyExcelUpload, previewExcelUpload, rollbackUploadJob } from "@/lib/hometax/upload";
 import { canUploadHometaxExcel, HOMETAX_UPLOAD_MAX_BYTES, type UploadPreview } from "@/lib/hometax/upload-shared";
 
 export type UploadPreviewResult = { ok: true; preview: UploadPreview } | { ok: false; error: string };
@@ -61,5 +61,35 @@ export async function applyHometaxExcel(formData: FormData): Promise<UploadApply
   } catch (e) {
     for (const b of ["all", ...r.books]) revalidatePath(`/${b}/hometax`);
     return { ok: false, error: `반영 중 실패: ${message(e)} — 수집 이력에서 실패한 작업을 확인하세요.` };
+  }
+}
+
+export type UploadRollbackActionResult = { ok: true; fileName: string | null; writes: number; kept: string[] } | { ok: false; error: string };
+
+/**
+ * [되돌리기] — 엑셀 업로드 작업 1건이 쓴 것을 전부 되돌린다. 허용 계정만.
+ * 삭제(수집본·발행 기록 등)는 로그인 사용자 권한으로는 RLS 에 조용히 막히므로, 계정 확인 뒤 서비스 롤로 실행한다.
+ */
+export async function rollbackHometaxJob(jobId: string): Promise<UploadRollbackActionResult> {
+  if (!/^[0-9a-f-]{36}$/i.test(jobId)) return { ok: false, error: "작업 번호가 올바르지 않습니다." };
+  const sb = await createClient();
+  const {
+    data: { user },
+  } = await sb.auth.getUser();
+  if (!user) return { ok: false, error: "로그인이 필요합니다." };
+  if (!canUploadHometaxExcel(user.email)) return { ok: false, error: "되돌리기 권한이 없는 계정입니다." };
+  const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) return { ok: false, error: "서버에 SUPABASE_SERVICE_ROLE_KEY 가 설정되지 않아 되돌릴 수 없습니다 — 배포 환경변수를 확인하세요." };
+  const admin = createAdminClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } });
+  try {
+    const r = await rollbackUploadJob(admin, jobId);
+    for (const b of ["all", "bk", "sl"]) {
+      for (const p of ["hometax", "purchases", "receipts", "sales", "partners"]) revalidatePath(`/${b}/${p}`);
+    }
+    return { ok: true, ...r };
+  } catch (e) {
+    for (const b of ["all", "bk", "sl"]) revalidatePath(`/${b}/hometax`);
+    return { ok: false, error: `되돌리기 실패: ${message(e)} — 일부만 되돌려졌을 수 있습니다. 다시 눌러 이어서 되돌리세요.` };
   }
 }

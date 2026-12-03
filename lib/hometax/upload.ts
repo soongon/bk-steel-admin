@@ -8,7 +8,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Book } from "@/lib/book";
 import { corpNumForBook } from "./collect";
 import { parsePopbillHometaxExcel, type ExcelParseResult } from "./excel";
-import { applyReconcile, planReconcile, type Action, type ReconcileReport } from "./reconcile";
+import { applyReconcile, planReconcile, rollbackActions, type Action, type ReconcileReport } from "./reconcile";
 import { applyBuy, describeGroup, planBuy, type BuyReport } from "./reconcile-buy";
 import type { HometaxMatchStatus } from "./types";
 import type { UploadPreview, UploadPreviewRow } from "./upload-shared";
@@ -154,4 +154,28 @@ export async function applyExcelUpload(sb: SupabaseClient, books: Book[], file: 
     })
     .eq("id", jobId);
   return { preview: toPreview(p, fileName), jobId, inserted, writes: actions.length };
+}
+
+export type UploadRollbackResult = { fileName: string | null; writes: number; kept: string[] };
+
+/**
+ * 엑셀 작업 되돌리기 — 그 작업이 쓴 것(수집본·매입·영수증·매출·발행 기록·메모·거래처)을 역순으로 되돌린다(scripts/hometax-excel.ts --rollback 과 같음).
+ * 삭제가 들어가므로 서비스 롤 클라이언트로 불러야 한다(로그인 사용자 권한으로는 수집본·발행 기록 삭제가 RLS 에 조용히 막힌다).
+ * 그 뒤 결제가 붙었거나 지운 거래에 연결된 것은 남기고 kept 로 알린다.
+ */
+export async function rollbackUploadJob(adminSb: SupabaseClient, jobId: string): Promise<UploadRollbackResult> {
+  const { data: job, error } = await adminSb.from("hometax_collection_job").select("id, state, source, details, file_name").eq("id", jobId).maybeSingle();
+  if (error || !job) throw new Error(`작업을 찾을 수 없습니다${error ? `: ${error.message}` : ""}`);
+  if (job.source !== "excel") throw new Error("엑셀 업로드 작업만 되돌릴 수 있습니다.");
+  if (job.state === "rolled_back") throw new Error("이미 되돌린 작업입니다.");
+  if (job.state !== "done" && job.state !== "failed") throw new Error("아직 진행 중인 작업입니다 — 잠시 뒤 다시 해 주세요.");
+  const actions = ((job.details as { actions?: Action[] } | null)?.actions ?? []) as Action[];
+  const logs: string[] = [];
+  await rollbackActions(adminSb, actions, (m) => logs.push(m));
+  const { error: uErr } = await adminSb
+    .from("hometax_collection_job")
+    .update({ state: "rolled_back", rolled_back_at: new Date().toISOString() })
+    .eq("id", jobId);
+  if (uErr) throw new Error(`되돌렸지만 작업 상태를 바꾸지 못했습니다: ${uErr.message}`);
+  return { fileName: (job.file_name as string | null) ?? null, writes: actions.length, kept: logs.filter((l) => l.includes("남김")) };
 }

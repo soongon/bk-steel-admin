@@ -101,6 +101,7 @@ export type HometaxJobRow = {
   updated: number | null;
   error: string | null;
   source: "cron" | "manual" | "excel";
+  file_name?: string | null;
   requested_at: string;
   finished_at: string | null;
 };
