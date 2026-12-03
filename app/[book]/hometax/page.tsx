@@ -15,9 +15,11 @@ import {
 import { BookBadge } from "@/components/admin/book-badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { HometaxCollectButton } from "./collect-button";
+import { HometaxUploadButton } from "./upload-button";
 import { ClassifyButtons } from "./classify-buttons";
 import { ClosePurchaseInvoiceButton } from "./close-purchase-invoice-button";
 import { looksLikeInventory } from "@/lib/hometax/reconcile-buy";
+import { canUploadHometaxExcel } from "@/lib/hometax/upload-shared";
 
 // [지금 수집]은 팝빌 작업 완료를 기다리므로(보통 수십 초) 이 라우트의 서버 액션 상한을 넉넉히.
 export const maxDuration = 120;
@@ -78,6 +80,11 @@ export default async function HometaxPage({
   }
 
   const supabase = await createClient();
+  // [엑셀 업로드]는 허용 계정에게만 보인다(서버 액션도 같은 검사).
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  const canUpload = canUploadHometaxExcel(user?.email);
   const [rowsRes, jobsRes, countsRes, orphanRes] = await Promise.all([
     supabase
       .from("hometax_invoice")
@@ -153,6 +160,7 @@ export default async function HometaxPage({
               <ChevronRightIcon className="size-4" />
             </Link>
           </div>
+          {canUpload ? <HometaxUploadButton view={view} /> : null}
           <HometaxCollectButton books={books} defaultFrom={range.from} defaultTo={range.to} />
         </div>
       </div>
@@ -331,7 +339,7 @@ export default async function HometaxPage({
       <section className="flex flex-col gap-2">
         <h2 className="text-sm font-medium text-muted-foreground">수집 이력 (최근 8건)</h2>
         {jobs.length === 0 ? (
-          <p className="text-xs text-muted-foreground">아직 수집 기록이 없습니다. 매일 06:00 자동 수집이 돌거나 [지금 수집]을 누르면 여기 남습니다.</p>
+          <p className="text-xs text-muted-foreground">아직 수집 기록이 없습니다. [엑셀 업로드]나 [지금 수집]을 하면 여기 남습니다.</p>
         ) : (
           <div className="overflow-x-auto rounded-lg border bg-card text-xs">
             <Table>
@@ -355,7 +363,7 @@ export default async function HometaxPage({
                     <TableCell className="tabular-nums">
                       {HOMETAX_DATE_TYPE_LABEL[j.date_type]} {j.from_date} ~ {j.to_date}
                     </TableCell>
-                    <TableCell>{j.source === "cron" ? "자동" : "수동"}</TableCell>
+                    <TableCell>{j.source === "cron" ? "자동" : j.source === "excel" ? "엑셀" : "수동"}</TableCell>
                     <TableCell>
                       <span
                         className={`inline-flex h-5 items-center rounded-full px-2 ${
@@ -366,7 +374,7 @@ export default async function HometaxPage({
                               : "bg-zinc-100 text-zinc-700 dark:bg-zinc-800/60 dark:text-zinc-300"
                         }`}
                       >
-                        {j.state === "done" ? "완료" : j.state === "failed" ? "실패" : "진행"}
+                        {j.state === "done" ? "완료" : j.state === "failed" ? "실패" : j.state === "rolled_back" ? "되돌림" : "진행"}
                       </span>
                     </TableCell>
                     <TableCell className={j.error ? "text-destructive" : "text-muted-foreground"}>

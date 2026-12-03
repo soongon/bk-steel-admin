@@ -95,12 +95,12 @@ export type HometaxJobRow = {
   date_type: HometaxDateType;
   from_date: string;
   to_date: string;
-  state: "requested" | "running" | "done" | "failed";
+  state: "requested" | "running" | "done" | "failed" | "rolled_back";
   found: number | null;
   inserted: number | null;
   updated: number | null;
   error: string | null;
-  source: "cron" | "manual";
+  source: "cron" | "manual" | "excel";
   requested_at: string;
   finished_at: string | null;
 };
