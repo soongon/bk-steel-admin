@@ -30,6 +30,7 @@ export const HOMETAX_CASE_LABEL: Record<string, { label: string; tone: UploadCas
   A_link: { label: "기존 매출 연결", tone: "auto" },
   N_missing: { label: "매출 생성", tone: "auto" },
   X_amount: { label: "금액 불일치", tone: "review" },
+  E_system_only: { label: "엑셀에 없는 자료 매출", tone: "review" }, // 요약에만 나온다(행 아님)
   // 공통
   D_dup: { label: "중복 의심", tone: "review" },
   D_modify: { label: "수정분 확인", tone: "review" },
