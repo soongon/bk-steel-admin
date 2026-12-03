@@ -9,10 +9,11 @@ import type { Book } from "@/lib/book";
 import { normalizeNts } from "./normalize";
 import type { HometaxInvoiceInsert, HometaxMatchStatus } from "./types";
 import type { ExcelInvoiceRow } from "./excel";
+import { findExactSubset, inCombineWindow } from "./combine";
 
 type Rec = Record<string, unknown>;
-const bizKey = (v: unknown) => normalizeNts(v);
-const nameKey = (v: unknown) =>
+export const bizKey = (v: unknown) => normalizeNts(v);
+export const nameKey = (v: unknown) =>
   String(v ?? "")
     .replace(/\s+/g, "")
     .replace(/\(주\)|㈜|주식회사|\(유\)|유한회사/g, "")
@@ -46,7 +47,7 @@ export type Decision = {
   total: number;
   isModify: boolean;
   origNts: string | null;
-  case: "B_popbill" | "A_link" | "D_modify" | "X_amount" | "N_missing" | "D_dup" | "D_deleted" | "S_skip";
+  case: "B_popbill" | "A_link" | "D_modify" | "X_amount" | "N_missing" | "C_combine" | "D_dup" | "D_deleted" | "S_skip";
   status: HometaxMatchStatus;
   saleId?: string;
   saleDocNo?: string;
@@ -171,7 +172,7 @@ async function loadSystem(sb: SupabaseClient, book: Book, from: string, to: stri
   return { sales, invoices, deletedSaleInvoices, partners };
 }
 
-const isDocSale = (s: SaleLite) => s.is_documented && ["tax_invoice_electronic", "tax_invoice_paper", "invoice"].includes(s.tax_doc_type);
+export const isDocSale = (s: Pick<SaleLite, "is_documented" | "tax_doc_type">) => s.is_documented && ["tax_invoice_electronic", "tax_invoice_paper", "invoice"].includes(s.tax_doc_type);
 
 type DeletedSaleInvoice = {
   id: string;
@@ -194,6 +195,8 @@ export async function planReconcile(
   book: Book,
   rows: ExcelInvoiceRow[],
   existingStatus: Map<string, HometaxMatchStatus>,
+  // forceCreate: 사람이 [새 매출로 생성]을 고른 경우 — 금액이 비슷한 매출·합산 발행 의심이 있어도 매출을 만든다(중복 의심·수정분·지운 매출은 그대로 막는다).
+  opts: { forceCreate?: boolean } = {},
 ): Promise<ReconcileReport> {
   const sellRows = rows.filter((r) => r.insert.direction === "sell");
   const dates = sellRows.map((r) => r.insert.write_date).sort();
@@ -352,7 +355,7 @@ export async function planReconcile(
     const near = cands
       .filter((s) => !saleHasInvoice.has(s.id) && !coveredSaleIds.has(s.id) && daysBetween(s.ordered_on, ins.write_date) <= 10 && Math.abs(s.total_krw - ins.total_amount) <= tolerance)
       .sort((a, b) => Math.abs(a.total_krw - ins.total_amount) - Math.abs(b.total_krw - ins.total_amount));
-    if (near.length > 0) {
+    if (near.length > 0 && !opts.forceCreate) {
       decisions.push({
         ...base,
         case: "X_amount",
@@ -362,6 +365,28 @@ export async function planReconcile(
         note: `거래처 있음 · 금액 불일치(가장 가까운 ${near[0].doc_no} ${near[0].total_krw.toLocaleString("ko-KR")}) → --align 으로 계산서 금액에 맞춤`,
       });
       continue;
+    }
+    // 합산 발행 가드: 같은 거래처의 미발행 자료 매출이 가까이 있으면 새 매출을 만들지 않는다 — 여러 납품을 한 장으로
+    // 발행한 계산서일 수 있다(금액이 같은 매출이 없어 여기까지 온다). 만들면 매출이 이중으로 잡힌다. 사람이
+    // [기존 매출에 연결] 또는 [새 매출로 생성]을 고른다. 합계가 딱 맞는 묶음이 하나뿐이면 그 매출들을 후보로 적어 둔다.
+    if (!opts.forceCreate) {
+      const open = cands.filter((s) => !saleHasInvoice.has(s.id) && !coveredSaleIds.has(s.id) && inCombineWindow(s.ordered_on, ins.write_date));
+      if (open.length > 0) {
+        const subset = findExactSubset(open.map((s) => ({ id: s.id, total: s.total_krw })), ins.total_amount);
+        const picked = subset ? open.filter((s) => subset.includes(s.id)) : [];
+        decisions.push({
+          ...base,
+          case: "C_combine",
+          status: "candidate",
+          partnerFix,
+          candidates: (picked.length > 0 ? picked : open).slice(0, 8).map(toCand),
+          note:
+            picked.length > 0
+              ? `합산 발행 의심 — 미발행 매출 ${picked.length}건의 합계가 계산서와 같음 → [기존 매출에 연결]`
+              : `같은 거래처의 미발행 매출 ${open.length}건 있음 — 합산 발행이면 [기존 매출에 연결], 아니면 [새 매출로 생성]`,
+        });
+        continue;
+      }
     }
     decisions.push({
       ...base,
@@ -700,8 +725,8 @@ export async function alignSaleToInvoice(
   sb: SupabaseClient,
   input: { saleId: string; nts: string; reason?: string },
   log: (m: string) => void = () => {},
+  actions: Action[] = [], // 넘기면 그 배열에 이어 담는다 — 도중에 실패해도 그때까지 쓴 내역이 호출처에 남는다
 ): Promise<Action[]> {
-  const actions: Action[] = [];
   const { data: inv, error: invErr } = await sb.from("hometax_invoice").select("*").eq("nts_confirm_num", input.nts).single();
   if (invErr || !inv) throw new Error(`수집본을 찾을 수 없습니다: ${input.nts}`);
   if (inv.direction !== "sell") throw new Error("매출 계산서만 맞출 수 있습니다.");

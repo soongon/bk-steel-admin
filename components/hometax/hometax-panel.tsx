@@ -8,12 +8,13 @@ import { ClassifyButtons } from "./classify-buttons";
 import { ClosePurchaseInvoiceButton } from "./close-purchase-invoice-button";
 import { ConfirmInvoiceButton } from "./confirm-invoice-button";
 import { HometaxPanelButton } from "./hometax-panel-button";
+import { LinkSalesButton } from "./link-sales-button";
 import { RollbackJobButton } from "./rollback-button";
 import { isStalledJob } from "@/lib/hometax/upload-shared";
 
 type PendingRow = Pick<
   HometaxInvoiceRow,
-  "id" | "book" | "nts_confirm_num" | "write_date" | "supplier" | "invoicee" | "total_amount" | "item_summary" | "match_status" | "notes"
+  "id" | "book" | "nts_confirm_num" | "write_date" | "supplier" | "invoicee" | "total_amount" | "item_summary" | "match_status" | "notes" | "modify_code" | "sale_id" | "tax_invoice_id"
 >;
 type OrphanBuyRow = {
   id: string;
@@ -30,6 +31,7 @@ const PENDING_LIMIT = 200;
 /**
  * 홈택스 수집본 처리 패널 — 옛 '홈택스 대사' 화면에서 사람이 해야 하던 일만 매입·매출 화면으로 옮긴 것.
  * · 매입: 지운 매입의 계산서 [정리 완료] · 분류 대기 [재고 매입]/[비용]
+ * · 매출: 직접 발행 계산서를 [기존 매출에 연결](합산 발행은 여러 건) 또는 새 매출로 생성
  * · 매출·매입 공통: 확인이 필요한 수집본(미매칭·후보·불일치)과 [확인 완료] · 엑셀 업로드 이력과 [되돌리기](허용 계정만)
  * 목록 화면을 가리지 않게 [홈택스 계산서] 버튼(HometaxPanelButton) 뒤의 창으로 보여 준다 — 버튼 배지는 사람이 처리할 건수.
  * 처리할 것도 이력도 없으면 버튼도 그리지 않는다. B계좌는 홈택스 대상이 아니다.
@@ -43,7 +45,7 @@ export async function HometaxPanel({ view, direction, canRollback }: { view: Boo
   const [pendingRes, jobsRes, orphanRes] = await Promise.all([
     supabase
       .from("hometax_invoice")
-      .select("id, book, nts_confirm_num, write_date, supplier, invoicee, total_amount, item_summary, match_status, notes")
+      .select("id, book, nts_confirm_num, write_date, supplier, invoicee, total_amount, item_summary, match_status, notes, modify_code, sale_id, tax_invoice_id")
       .in("book", books)
       .eq("direction", direction)
       .is("deleted_at", null)
@@ -126,7 +128,7 @@ export async function HometaxPanel({ view, direction, canRollback }: { view: Boo
               <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
                 {direction === "buy"
                   ? "분류 대기는 [재고 매입]/[비용]을 누르면 매입·영수증이 만들어집니다. 그 밖은 매입을 고친 뒤 엑셀을 다시 올리거나, 볼 것만 봤으면 [확인 완료]."
-                  : "시스템 매출과 맞지 않는 계산서입니다 — 매출을 등록·수정한 뒤 엑셀을 다시 올리면 정리됩니다. 수정세금계산서처럼 볼 것만 봤으면 [확인 완료]."}
+                  : "자동으로 짝짓지 못한 계산서입니다 — 이미 등록한 매출이 있으면 [기존 매출에 연결](여러 납품을 한 장으로 발행했으면 모두 선택), 수정세금계산서처럼 볼 것만 봤으면 [확인 완료]."}
               </span>
             </div>
             <ul className="flex max-h-80 flex-col divide-y overflow-auto border-t text-sm">
@@ -134,6 +136,8 @@ export async function HometaxPanel({ view, direction, canRollback }: { view: Boo
                 const party = direction === "sell" ? r.invoicee : r.supplier;
                 const st = HOMETAX_MATCH_STATUS_LABEL[r.match_status] ?? { label: r.match_status, cls: "" };
                 const waiting = direction === "buy" && r.match_status === "candidate" && (r.notes ?? "").startsWith("분류 대기");
+              // 매출에 붙일 수 있는 계산서 — 정상(+) 계산서이고 아직 어느 매출에도 연결되지 않은 것(수정분·지운 매출의 계산서 제외).
+              const canLink = direction === "sell" && Number(r.total_amount) > 0 && (r.modify_code ?? 0) === 0 && !r.sale_id && !r.tax_invoice_id;
                 return (
                   <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
                     {view === "all" ? <BookBadge book={r.book} /> : null}
@@ -153,7 +157,8 @@ export async function HometaxPanel({ view, direction, canRollback }: { view: Boo
                             {r.notes}
                           </span>
                         ) : null}
-                        <ConfirmInvoiceButton id={r.id} label={`${party?.name ?? "거래처"} ${r.write_date} ${fmtKrw(Number(r.total_amount))}`} />
+                        {canLink ? <LinkSalesButton id={r.id} /> : null}
+                      <ConfirmInvoiceButton id={r.id} label={`${party?.name ?? "거래처"} ${r.write_date} ${fmtKrw(Number(r.total_amount))}`} />
                       </>
                     )}
                   </li>
