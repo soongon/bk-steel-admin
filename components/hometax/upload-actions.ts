@@ -60,12 +60,12 @@ export async function applyHometaxExcel(formData: FormData): Promise<UploadApply
   try {
     const res = await applyExcelUpload(r.sb, r.books, r.buf, r.fileName, r.userId, r.expect);
     for (const b of ["all", res.preview.book]) {
-      for (const p of ["hometax", "purchases", "receipts", "sales", "partners"]) revalidatePath(`/${b}/${p}`);
+      for (const p of ["purchases", "receipts", "sales", "partners"]) revalidatePath(`/${b}/${p}`);
     }
     return { ok: true, preview: res.preview, jobId: res.jobId, inserted: res.inserted, writes: res.writes };
   } catch (e) {
-    for (const b of ["all", ...r.books]) revalidatePath(`/${b}/hometax`);
-    return { ok: false, error: `반영 중 실패: ${message(e)} — 홈택스 대사의 수집 이력에서 실패한 작업을 확인하세요.` };
+    for (const b of ["all", ...r.books]) for (const p of ["purchases", "sales"]) revalidatePath(`/${b}/${p}`);
+    return { ok: false, error: `반영 중 실패: ${message(e)} — 이 화면의 엑셀 업로드 이력에서 실패한 작업을 확인하세요.` };
   }
 }
 
@@ -90,11 +90,11 @@ export async function rollbackHometaxJob(jobId: string): Promise<UploadRollbackA
   try {
     const r = await rollbackUploadJob(admin, jobId);
     for (const b of ["all", "bk", "sl"]) {
-      for (const p of ["hometax", "purchases", "receipts", "sales", "partners"]) revalidatePath(`/${b}/${p}`);
+      for (const p of ["purchases", "receipts", "sales", "partners"]) revalidatePath(`/${b}/${p}`);
     }
     return { ok: true, ...r };
   } catch (e) {
-    for (const b of ["all", "bk", "sl"]) revalidatePath(`/${b}/hometax`);
+    for (const b of ["all", "bk", "sl"]) for (const p of ["purchases", "sales"]) revalidatePath(`/${b}/${p}`);
     return { ok: false, error: `되돌리기 실패: ${message(e)} — 일부만 되돌려졌을 수 있습니다. 다시 눌러 이어서 되돌리세요.` };
   }
 }

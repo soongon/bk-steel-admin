@@ -5,7 +5,8 @@ import { fetchAllCompanyProfiles } from "@/lib/company-profile";
 import { SaleTable, type SaleListRow } from "./sale-table";
 import { SaleFilters } from "./sale-filters";
 import { canUploadHometaxExcel } from "@/lib/hometax/upload-shared";
-import { HometaxUploadButton } from "../hometax/upload-button";
+import { HometaxUploadButton } from "@/components/hometax/upload-button";
+import { HometaxPanel } from "@/components/hometax/hometax-panel";
 
 type SearchParams = {
   from?: string;
@@ -17,7 +18,7 @@ type SearchParams = {
   origin?: string; // hometax = 홈택스 수집본에서 자동 생성된 매출(0087)
 };
 
-// [홈택스 엑셀] 반영이 여러 건을 차례로 쓰므로 이 라우트의 서버 액션 상한을 넉넉히.
+// [홈택스 엑셀] 반영·되돌리기가 여러 건을 차례로 쓰므로 이 라우트의 서버 액션 상한을 넉넉히.
 export const maxDuration = 120;
 
 export default async function SalesPage({
@@ -31,8 +32,9 @@ export default async function SalesPage({
   const sp = await searchParams;
   const view = book as BookView;
   const supabase = await createClient();
-  // [홈택스 매출 엑셀]은 전체 보기에서 허용 계정에게만 보인다(서버 액션도 같은 검사).
-  const canUpload = view === "all" && canUploadHometaxExcel((await supabase.auth.getUser()).data.user?.email);
+  // 홈택스 엑셀 업로드·되돌리기는 허용 계정만(서버 액션도 같은 검사). 업로드 버튼은 전체 보기에서만.
+  const canHometax = canUploadHometaxExcel((await supabase.auth.getUser()).data.user?.email);
+  const canUpload = view === "all" && canHometax;
 
   const hasServerFilter = !!(sp.from || sp.to || sp.partner || sp.status || sp.doc || sp.origin);
   const hasAnyFilter = hasServerFilter || !!sp.grade;
@@ -138,6 +140,8 @@ export default async function SalesPage({
           <BookBadge book={view} size="md" />
         </div>
       </header>
+
+      <HometaxPanel view={view} direction="sell" canRollback={canHometax} />
 
       <SaleFilters partners={partnersRes.data ?? []} />
 

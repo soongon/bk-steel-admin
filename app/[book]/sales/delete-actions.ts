@@ -290,7 +290,6 @@ export async function deleteSaleWithOptions(
   revalidateTransactionPaths("sales");
   for (const b of ["all", "bk", "sl", "b"]) {
     revalidatePath(`/${b}/tax-invoices`);
-    revalidatePath(`/${b}/hometax`);
     revalidatePath(`/${b}/inventory`);
   }
   if (r.target_id) revalidatePath(`/${r.book}/sales/${r.target_id}`);

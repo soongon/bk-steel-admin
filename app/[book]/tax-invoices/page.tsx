@@ -314,7 +314,7 @@ export default async function TaxInvoicesPage({
 
       <p className="text-xs text-muted-foreground">
         ※ 부가세 신고 자료(자료 거래 · B계좌 제외). 세금계산서 발행은 각 매출 상세의 거래 진행 패널에서. 수정세금계산서(−)는 이
-        합계에 들어가지 않습니다 — 국세청 기준 순합계는 홈택스 대사 화면에서 확인하세요.
+        합계에 들어가지 않습니다.
       </p>
     </div>
   );

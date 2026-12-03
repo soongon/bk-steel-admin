@@ -1,7 +1,7 @@
 /**
- * 팝빌 홈택스 연계 응답 → hometax_invoice 행 정규화 (순수 함수 — tests/hometax-normalize.test.ts).
- * 필드명은 팝빌 공식 문서(HTTaxinvoice 목록 요약 HTTaxinvoiceAbbr · 상세 HTTaxinvoice) 기준.
- * 응답 형식이 조금 달라도 깨지지 않게 전부 optional 로 읽고, 원본은 raw 에 통째로 남긴다.
+ * 홈택스 (세금)계산서 → hometax_invoice 행 정규화 (순수 함수 — tests/hometax-normalize.test.ts).
+ * 지금은 팝빌에서 내려받은 엑셀(lib/hometax/excel.ts)만 이 함수를 쓴다(팝빌 API 수집은 2026-12-03 제거).
+ * 필드명은 팝빌 HTTaxinvoice 요약·상세 형식을 따르며, 전부 optional 로 읽고 원본은 raw 에 통째로 남긴다.
  */
 import type { Book } from "@/lib/book";
 import type { HometaxDirection, HometaxInvoiceInsert, HometaxItem, HometaxKind, HometaxParty } from "./types";
@@ -33,9 +33,6 @@ export function toIsoDate(v: unknown): string | null {
   if (d.length < 8) return null;
   return `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`;
 }
-
-/** 'YYYY-MM-DD' → 팝빌 입력 'YYYYMMDD'. */
-export const toPopbillDate = (iso: string): string => iso.replace(/-/g, "");
 
 function party(r: Rec, prefix: "invoicer" | "invoicee" | "trustee"): HometaxParty {
   return {
@@ -134,21 +131,4 @@ export function normalizeInvoice(
     raw: { abbr, ...(detail ? { detail } : {}) },
     source: "popbill",
   };
-}
-
-/** 수집 기본 기간 — 전송일 기준 최근 n일(KST). 홈택스 전송은 발행 익일이라 작성일 기준이면 빠진다. */
-export function recentRange(days: number, todayKst: string): { from: string; to: string } {
-  const to = new Date(`${todayKst}T00:00:00Z`);
-  const from = new Date(to.getTime() - (days - 1) * 86_400_000);
-  return { from: from.toISOString().slice(0, 10), to: todayKst };
-}
-
-/** 팝빌 권한·인증 오류를 사람이 읽는 문장으로. */
-export function friendlyHometaxError(message: string): string {
-  if (/이용 권한이 부여되지/.test(message)) {
-    return "팝빌 홈택스 연계 API 상품 이용 권한이 없습니다. 팝빌 파트너 콘솔에서 '홈택스 연계(세금계산서)' API 상품을 켜 주세요.";
-  }
-  if (/정액제|과금/.test(message)) return `팝빌 정액제 상태를 확인해 주세요: ${message}`;
-  if (/인증서|부서사용자|공동인증/.test(message)) return `홈택스 인증 문제: ${message} — 팝빌에 부서사용자 등록이 되어 있는지 확인해 주세요.`;
-  return message;
 }

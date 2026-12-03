@@ -48,5 +48,5 @@ if [[ "$NEW_CNT" == "0" && -z "$DRY" ]]; then
   echo "[$STAMP] nothing new" >>"$LOG"
   exit 0
 fi
-notify "$(printf '🧾 팝빌 매입 자동 반영 %s%s\n%s\nhttps://bk-steel-admin.vercel.app/sl/hometax' "$STAMP" "${DRY:+ (dry-run)}" "$SUMMARY")"
+notify "$(printf '🧾 팝빌 매입 자동 반영 %s%s\n%s\nhttps://bk-steel-admin.vercel.app/sl/purchases' "$STAMP" "${DRY:+ (dry-run)}" "$SUMMARY")"
 echo "[$STAMP] done" >>"$LOG"

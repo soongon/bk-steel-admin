@@ -34,7 +34,6 @@ export async function closeDeletedSaleInvoice(
   }
   for (const b of ["all", "bk", "sl"]) {
     revalidatePath(`/${b}/tax-invoices`);
-    revalidatePath(`/${b}/hometax`);
   }
   return { ok: true };
 }

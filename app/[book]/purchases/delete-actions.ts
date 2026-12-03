@@ -337,7 +337,6 @@ export async function deletePurchaseWithOptions(
   revalidateTransactionPaths("purchases");
   for (const b of ["all", "bk", "sl", "b"]) {
     revalidatePath(`/${b}/inventory`);
-    revalidatePath(`/${b}/hometax`);
   }
   if (r.target_id) revalidatePath(`/${r.book}/purchases/${r.target_id}`);
 

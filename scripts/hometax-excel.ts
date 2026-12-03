@@ -23,7 +23,7 @@ import { isValidBook, type Book } from "../lib/book";
 import { parsePopbillHometaxExcel } from "../lib/hometax/excel";
 import { alignPaymentToTotal, alignSaleToInvoice, applyReconcile, planReconcile, rollbackActions, type Action, type ReconcileReport } from "../lib/hometax/reconcile";
 import { applyBuy, classifyPartner, describeGroup, planBuy, type BuyReport } from "../lib/hometax/reconcile-buy";
-import { corpNumForBook } from "../lib/hometax/collect";
+import { corpNumForBook } from "../lib/hometax/corp-num";
 import type { HometaxMatchStatus } from "../lib/hometax/types";
 
 function arg(name: string): string | undefined {

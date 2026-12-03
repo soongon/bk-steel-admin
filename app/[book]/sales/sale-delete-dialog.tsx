@@ -427,7 +427,7 @@ export function SaleDeleteDialog({
             ) : null}
             {impact.hometaxCount > 0 && !invoiceMoves ? (
               <p className="text-xs text-muted-foreground">
-                홈택스 수집본 {impact.hometaxCount}건이 이 매출과 연결돼 있습니다 — 홈택스 대사에서 &lsquo;무시(매출 삭제)&rsquo;로 바뀝니다.
+                홈택스 수집본 {impact.hometaxCount}건이 이 매출과 연결돼 있습니다 — 수집본은 &lsquo;무시(매출 삭제)&rsquo;로 바뀝니다.
               </p>
             ) : null}
             {impact.allocationCount > 0 ? (

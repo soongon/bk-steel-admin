@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { friendlyHometaxError, kindOf, normalizeInvoice, normalizeNts, recentRange, toIsoDate, toPopbillDate } from "../lib/hometax/normalize";
+import { kindOf, normalizeInvoice, normalizeNts, toIsoDate } from "../lib/hometax/normalize";
 
 const abbr = {
   ntsconfirmNum: "202605123456789012345678",
@@ -28,7 +28,6 @@ test("날짜 변환", () => {
   assert.equal(toIsoDate("2026-05-12"), "2026-05-12");
   assert.equal(toIsoDate("20260512093000"), "2026-05-12");
   assert.equal(toIsoDate(""), null);
-  assert.equal(toPopbillDate("2026-05-12"), "20260512");
 });
 
 test("요약만으로 정규화 — 매입, 사업자번호 숫자만, 금액 숫자", () => {
@@ -100,14 +99,4 @@ test("승인번호: 하이픈 제거·16진수 문자 유지·소문자(실데�
 test("승인번호·작성일 없으면 null", () => {
   assert.equal(normalizeInvoice("sl", "buy", { ...abbr, ntsconfirmNum: "123" }, null), null);
   assert.equal(normalizeInvoice("sl", "buy", { ...abbr, writeDate: "" }, null), null);
-});
-
-test("최근 7일 범위(KST)", () => {
-  assert.deepEqual(recentRange(7, "2026-10-26"), { from: "2026-10-20", to: "2026-10-26" });
-  assert.deepEqual(recentRange(1, "2026-10-26"), { from: "2026-10-26", to: "2026-10-26" });
-});
-
-test("권한 오류 문구", () => {
-  assert.match(friendlyHometaxError("호출한 API 상품에 이용 권한이 부여되지 않아 사용이 제한됩니다."), /API 상품/);
-  assert.equal(friendlyHometaxError("기타"), "기타");
 });

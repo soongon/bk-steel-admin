@@ -39,10 +39,7 @@ export async function classifyAndProcess(nts: string, kind: SupplyKind): Promise
     const report = await planBuy(supabase, book, [row], existing);
     actions.push(...(await applyBuy(supabase, book, [row], report)));
     if (job) await supabase.from("hometax_collection_job").update({ state: "done", found: 1, updated: 1, details: { actions, summary: report.summary }, finished_at: new Date().toISOString() }).eq("id", job.id);
-    revalidatePath(`/${book}/hometax`);
-    revalidatePath(`/all/hometax`);
-    revalidatePath(`/${book}/purchases`);
-    revalidatePath(`/${book}/receipts`);
+    for (const b of ["all", book]) for (const p of ["purchases", "receipts"]) revalidatePath(`/${b}/${p}`);
     const d = report.decisions[0];
     return { ok: true, message: d ? d.note : "처리됨" };
   } catch (e) {
@@ -67,6 +64,6 @@ export async function closeDeletedPurchaseInvoice(hometaxInvoiceId: string, note
       error: error.message.includes("Could not find the function") ? "정리 기능(마이그레이션 0095)이 DB에 아직 적용되지 않았습니다." : error.message,
     };
   }
-  for (const b of ["all", "bk", "sl"]) revalidatePath(`/${b}/hometax`);
+  for (const b of ["all", "bk", "sl"]) revalidatePath(`/${b}/purchases`);
   return { ok: true };
 }

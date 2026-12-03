@@ -6,7 +6,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Book } from "@/lib/book";
-import { corpNumForBook } from "./collect";
+import { corpNumForBook } from "./corp-num";
 import { parsePopbillHometaxExcel, type ExcelParseResult } from "./excel";
 import { applyReconcile, planReconcile, rollbackActions, type Action, type ReconcileReport } from "./reconcile";
 import { applyBuy, describeGroup, planBuy, type BuyReport } from "./reconcile-buy";
