@@ -5,6 +5,7 @@ import { createClient as createAdminClient, type SupabaseClient } from "@supabas
 import { createClient } from "@/lib/supabase/server";
 import { type Book, isValidBook } from "@/lib/book";
 import { applyExcelUpload, previewExcelUpload, rollbackUploadJob } from "@/lib/hometax/upload";
+import type { HometaxDirection } from "@/lib/hometax/types";
 import { canUploadHometaxExcel, HOMETAX_UPLOAD_MAX_BYTES, type UploadPreview } from "@/lib/hometax/upload-shared";
 
 export type UploadPreviewResult = { ok: true; preview: UploadPreview } | { ok: false; error: string };
@@ -12,7 +13,7 @@ export type UploadApplyActionResult =
   | { ok: true; preview: UploadPreview; jobId: string; inserted: number; writes: number }
   | { ok: false; error: string };
 
-type Ready = { sb: SupabaseClient; userId: string; books: Book[]; buf: Buffer; fileName: string };
+type Ready = { sb: SupabaseClient; userId: string; books: Book[]; buf: Buffer; fileName: string; expect?: HometaxDirection };
 
 /** 허용 계정·책·파일 검사. 화면에서 버튼을 숨기는 것과 별개로 서버에서도 막는다. */
 async function prepare(formData: FormData): Promise<Ready | { error: string }> {
@@ -32,7 +33,11 @@ async function prepare(formData: FormData): Promise<Ready | { error: string }> {
   if (!/\.xlsx$/i.test(file.name)) return { error: "xlsx 파일만 올릴 수 있습니다 — 팝빌에서 내려받은 엑셀을 그대로 올려 주세요." };
   if (file.size > HOMETAX_UPLOAD_MAX_BYTES) return { error: "파일이 너무 큽니다(3MB 초과) — 기간을 나눠 내려받아 주세요." };
 
-  return { sb, userId: user.id, books, buf: Buffer.from(await file.arrayBuffer()), fileName: file.name };
+  // 올린 화면(매출/매입) — 방향이 다른 파일을 잘못 올리는 것을 막는다.
+  const dir = String(formData.get("direction") ?? "");
+  const expect: HometaxDirection | undefined = dir === "sell" || dir === "buy" ? dir : undefined;
+
+  return { sb, userId: user.id, books, buf: Buffer.from(await file.arrayBuffer()), fileName: file.name, expect };
 }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : "처리하지 못했습니다.");
@@ -42,7 +47,7 @@ export async function previewHometaxExcel(formData: FormData): Promise<UploadPre
   const r = await prepare(formData);
   if ("error" in r) return { ok: false, error: r.error };
   try {
-    return { ok: true, preview: await previewExcelUpload(r.sb, r.books, r.buf, r.fileName) };
+    return { ok: true, preview: await previewExcelUpload(r.sb, r.books, r.buf, r.fileName, r.expect) };
   } catch (e) {
     return { ok: false, error: message(e) };
   }
@@ -53,14 +58,14 @@ export async function applyHometaxExcel(formData: FormData): Promise<UploadApply
   const r = await prepare(formData);
   if ("error" in r) return { ok: false, error: r.error };
   try {
-    const res = await applyExcelUpload(r.sb, r.books, r.buf, r.fileName, r.userId);
+    const res = await applyExcelUpload(r.sb, r.books, r.buf, r.fileName, r.userId, r.expect);
     for (const b of ["all", res.preview.book]) {
       for (const p of ["hometax", "purchases", "receipts", "sales", "partners"]) revalidatePath(`/${b}/${p}`);
     }
     return { ok: true, preview: res.preview, jobId: res.jobId, inserted: res.inserted, writes: res.writes };
   } catch (e) {
     for (const b of ["all", ...r.books]) revalidatePath(`/${b}/hometax`);
-    return { ok: false, error: `반영 중 실패: ${message(e)} — 수집 이력에서 실패한 작업을 확인하세요.` };
+    return { ok: false, error: `반영 중 실패: ${message(e)} — 홈택스 대사의 수집 이력에서 실패한 작업을 확인하세요.` };
   }
 }
 

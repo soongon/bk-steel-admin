@@ -10,7 +10,7 @@ import { corpNumForBook } from "./collect";
 import { parsePopbillHometaxExcel, type ExcelParseResult } from "./excel";
 import { applyReconcile, planReconcile, rollbackActions, type Action, type ReconcileReport } from "./reconcile";
 import { applyBuy, describeGroup, planBuy, type BuyReport } from "./reconcile-buy";
-import type { HometaxMatchStatus } from "./types";
+import type { HometaxDirection, HometaxMatchStatus } from "./types";
 import type { UploadPreview, UploadPreviewRow } from "./upload-shared";
 
 type Planned = { book: Book; parsed: ExcelParseResult; report: ReconcileReport; buy: BuyReport };
@@ -45,8 +45,20 @@ async function parseForBooks(sb: SupabaseClient, books: Book[], file: Buffer): P
   return best;
 }
 
-async function plan(sb: SupabaseClient, books: Book[], file: Buffer): Promise<Planned> {
+/** 올린 화면(매출/매입)과 파일 방향이 다르면 막는다 — 그 방향 행이 하나도 없을 때만(섞인 파일은 통과). */
+export function assertDirection(parsed: ExcelParseResult, expect?: HometaxDirection): void {
+  if (!expect) return;
+  if (parsed.rows.some((r) => r.insert.direction === expect)) return;
+  throw new Error(
+    expect === "sell"
+      ? "이 파일에는 매출 계산서가 없습니다(매입 파일) — 매입 화면에서 올려 주세요."
+      : "이 파일에는 매입 계산서가 없습니다(매출 파일) — 매출 화면에서 올려 주세요.",
+  );
+}
+
+async function plan(sb: SupabaseClient, books: Book[], file: Buffer, expect?: HometaxDirection): Promise<Planned> {
   const { book, parsed } = await parseForBooks(sb, books, file);
+  assertDirection(parsed, expect);
   const ntsAll = parsed.rows.map((r) => r.insert.nts_confirm_num);
   const { data: existing, error } = await sb.from("hometax_invoice").select("nts_confirm_num, match_status").in("nts_confirm_num", ntsAll);
   if (error) throw new Error(`수집본 조회 실패: ${error.message}`);
@@ -101,15 +113,22 @@ export function toPreview(p: Planned, fileName: string): UploadPreview {
 }
 
 /** 미리보기 — DB 를 읽기만 한다. */
-export async function previewExcelUpload(sb: SupabaseClient, books: Book[], file: Buffer, fileName: string): Promise<UploadPreview> {
-  return toPreview(await plan(sb, books, file), fileName);
+export async function previewExcelUpload(sb: SupabaseClient, books: Book[], file: Buffer, fileName: string, expect?: HometaxDirection): Promise<UploadPreview> {
+  return toPreview(await plan(sb, books, file, expect), fileName);
 }
 
 export type UploadApplyResult = { preview: UploadPreview; jobId: string; inserted: number; writes: number };
 
 /** 반영 — 수집본 저장 + 매출 대사 + 매입 연결·생성. 작업(hometax_collection_job) 1건에 쓰기 내역을 남긴다(되돌리기용). */
-export async function applyExcelUpload(sb: SupabaseClient, books: Book[], file: Buffer, fileName: string, requestedBy: string): Promise<UploadApplyResult> {
-  const p = await plan(sb, books, file);
+export async function applyExcelUpload(
+  sb: SupabaseClient,
+  books: Book[],
+  file: Buffer,
+  fileName: string,
+  requestedBy: string,
+  expect?: HometaxDirection,
+): Promise<UploadApplyResult> {
+  const p = await plan(sb, books, file, expect);
   const today = new Date().toISOString().slice(0, 10);
   const sellCount = p.parsed.rows.filter((r) => r.insert.direction === "sell").length;
   const { data: job, error } = await sb

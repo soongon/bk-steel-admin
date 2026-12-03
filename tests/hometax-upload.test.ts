@@ -17,3 +17,13 @@ test("엑셀 업로드 — 대사 케이스마다 화면 라벨이 있다", () =
   const sell = ["B_popbill", "A_link", "D_modify", "X_amount", "N_missing", "D_dup", "D_deleted", "S_skip", "E_system_only"];
   for (const c of [...buy, ...sell]) assert.ok(HOMETAX_CASE_LABEL[c], `라벨 없음: ${c}`);
 });
+
+test("엑셀 업로드 — 올린 화면과 방향이 다른 파일은 막는다(섞인 파일은 통과)", async () => {
+  const { assertDirection } = await import("../lib/hometax/upload");
+  const parsed = (dirs: string[]) => ({ rows: dirs.map((direction) => ({ insert: { direction } })) }) as never;
+  assert.throws(() => assertDirection(parsed(["buy", "buy"]), "sell"), /매입 화면에서/);
+  assert.throws(() => assertDirection(parsed(["sell"]), "buy"), /매출 화면에서/);
+  assert.doesNotThrow(() => assertDirection(parsed(["sell", "buy"]), "sell"));
+  assert.doesNotThrow(() => assertDirection(parsed(["buy"]), "buy"));
+  assert.doesNotThrow(() => assertDirection(parsed(["buy"]), undefined));
+});

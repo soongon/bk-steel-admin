@@ -2,6 +2,11 @@ import { createClient } from "@/lib/supabase/server";
 import { type BookView, BOOK_VIEW_LABEL, fetchOwnerBooks } from "@/lib/book";
 import { BookBadge } from "@/components/admin/book-badge";
 import { PurchaseTable, type PurchaseListRow } from "./purchase-table";
+import { canUploadHometaxExcel } from "@/lib/hometax/upload-shared";
+import { HometaxUploadButton } from "../hometax/upload-button";
+
+// [홈택스 엑셀] 반영이 여러 건을 차례로 쓰므로 이 라우트의 서버 액션 상한을 넉넉히.
+export const maxDuration = 120;
 
 export default async function PurchasesPage({
   params,
@@ -14,6 +19,8 @@ export default async function PurchasesPage({
   const { origin } = await searchParams; // hometax = 홈택스 매입 수집본에서 자동 생성(0092)
   const view = book as BookView;
   const supabase = await createClient();
+  // [홈택스 매입 엑셀]은 전체 보기에서 허용 계정에게만 보인다(서버 액션도 같은 검사).
+  const canUpload = view === "all" && canUploadHometaxExcel((await supabase.auth.getUser()).data.user?.email);
 
   let q = supabase
     .from("purchase")
@@ -106,7 +113,10 @@ export default async function PurchasesPage({
             <a href={`/${view}/purchases?origin=hometax`} className={`rounded-full border px-2.5 py-0.5 ${origin === "hometax" ? "bg-foreground text-background" : "hover:bg-muted"}`}>홈택스 생성</a>
           </div>
         </div>
-        <BookBadge book={view} size="md" />
+        <div className="flex items-center gap-2">
+          {canUpload ? <HometaxUploadButton view={view} direction="buy" /> : null}
+          <BookBadge book={view} size="md" />
+        </div>
       </header>
 
       {purRes.error ? (

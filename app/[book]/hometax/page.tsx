@@ -3,7 +3,6 @@ import { ChevronLeftIcon, ChevronRightIcon, FileSearchIcon } from "lucide-react"
 import { createClient } from "@/lib/supabase/server";
 import { type Book, type BookView, BOOK_LABEL } from "@/lib/book";
 import { fmtKrw, fmtKstDateTime, formatBusinessNo, kstToday } from "@/lib/format";
-import { recentRange } from "@/lib/hometax/normalize";
 import {
   HOMETAX_DATE_TYPE_LABEL,
   HOMETAX_DIRECTIONS,
@@ -14,15 +13,13 @@ import {
 } from "@/lib/hometax/types";
 import { BookBadge } from "@/components/admin/book-badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { HometaxCollectButton } from "./collect-button";
-import { HometaxUploadButton } from "./upload-button";
 import { RollbackJobButton } from "./rollback-button";
 import { ClassifyButtons } from "./classify-buttons";
 import { ClosePurchaseInvoiceButton } from "./close-purchase-invoice-button";
 import { looksLikeInventory } from "@/lib/hometax/reconcile-buy";
 import { canUploadHometaxExcel } from "@/lib/hometax/upload-shared";
 
-// [지금 수집]은 팝빌 작업 완료를 기다리므로(보통 수십 초) 이 라우트의 서버 액션 상한을 넉넉히.
+// [되돌리기]·[분류]가 여러 건을 차례로 쓰므로 이 라우트의 서버 액션 상한을 넉넉히.
 export const maxDuration = 120;
 
 function nextMonthStart(month: string): string {
@@ -49,7 +46,7 @@ type OrphanBuyRow = {
 };
 
 /**
- * 홈택스 대사 — 팝빌 홈택스 연계로 수집한 (세금)계산서 원장. 1단계: 수집·조회·수집 이력.
+ * 홈택스 대사 — 홈택스 (세금)계산서 수집본 원장. 수집은 매출·매입 전체 보기 화면의 [홈택스 엑셀 업로드]로 한다(팝빌 자동 수집 UI 는 제거).
  * 매출 대사(§3)·매입 생성(§4) 액션은 2·3단계에서 이 표의 행 액션으로 붙는다. B계좌 책은 대상 아님.
  */
 export default async function HometaxPage({
@@ -81,7 +78,7 @@ export default async function HometaxPage({
   }
 
   const supabase = await createClient();
-  // [엑셀 업로드]는 허용 계정에게만 보인다(서버 액션도 같은 검사).
+  // 엑셀 업로드 [되돌리기]는 허용 계정에게만 보인다(서버 액션도 같은 검사).
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -139,7 +136,6 @@ export default async function HometaxPage({
   const sum = (k: "supply_amount" | "tax_amount" | "total_amount") => rows.reduce((s, r) => s + Number(r[k] ?? 0), 0);
   const statusCounts: Record<string, number> = {};
   for (const r of rows) statusCounts[r.match_status] = (statusCounts[r.match_status] ?? 0) + 1;
-  const range = recentRange(7, today);
   const err = rowsRes.error ?? jobsRes.error;
 
   return (
@@ -149,7 +145,7 @@ export default async function HometaxPage({
           <FileSearchIcon className="size-5" />
           <h1 className="text-lg font-semibold">홈택스 대사</h1>
           {view !== "all" ? <BookBadge book={view as Book} /> : null}
-          <span className="text-xs text-muted-foreground">팝빌 홈택스 연계 수집본 · 작성일 기준</span>
+          <span className="text-xs text-muted-foreground">홈택스 엑셀 수집본 · 작성일 기준</span>
         </div>
         <div className="flex items-center gap-2">
           <div className="flex items-center gap-1">
@@ -161,8 +157,6 @@ export default async function HometaxPage({
               <ChevronRightIcon className="size-4" />
             </Link>
           </div>
-          {canUpload ? <HometaxUploadButton view={view} /> : null}
-          <HometaxCollectButton books={books} defaultFrom={range.from} defaultTo={range.to} />
         </div>
       </div>
 
@@ -256,7 +250,7 @@ export default async function HometaxPage({
             {rows.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={view === "all" ? 9 : 8} className="py-12 text-center text-muted-foreground">
-                  이 달 수집된 {dir === "sell" ? "매출" : "매입"} 계산서가 없습니다. [지금 수집]으로 가져오거나 다른 달을 보세요.
+                  이 달 수집된 {dir === "sell" ? "매출" : "매입"} 계산서가 없습니다. 매출·매입 전체 보기 화면에서 홈택스 엑셀을 올리거나 다른 달을 보세요.
                 </TableCell>
               </TableRow>
             ) : (
@@ -340,7 +334,7 @@ export default async function HometaxPage({
       <section className="flex flex-col gap-2">
         <h2 className="text-sm font-medium text-muted-foreground">수집 이력 (최근 8건)</h2>
         {jobs.length === 0 ? (
-          <p className="text-xs text-muted-foreground">아직 수집 기록이 없습니다. [엑셀 업로드]나 [지금 수집]을 하면 여기 남습니다.</p>
+          <p className="text-xs text-muted-foreground">아직 수집 기록이 없습니다. 매출·매입 전체 보기 화면에서 홈택스 엑셀을 올리면 여기 남습니다.</p>
         ) : (
           <div className="overflow-x-auto rounded-lg border bg-card text-xs">
             <Table>

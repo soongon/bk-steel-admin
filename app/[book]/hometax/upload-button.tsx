@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { BOOK_LABEL, type BookView } from "@/lib/book";
 import { fmtKrw } from "@/lib/format";
+import type { HometaxDirection } from "@/lib/hometax/types";
 import { HOMETAX_CASE_LABEL, type UploadCaseTone, type UploadPreview } from "@/lib/hometax/upload-shared";
 import { applyHometaxExcel, previewHometaxExcel } from "./upload-actions";
 
@@ -30,11 +31,12 @@ function summaryLine(summary: Record<string, number>): string {
 }
 
 /**
- * [엑셀 업로드] — 팝빌에서 내려받은 홈택스 전자세금계산서 목록(xlsx)을 올려 매입(·매출)에 반영한다.
- * 1) 파일 선택 → [미리보기](쓰기 없음) 2) 내용 확인 → [반영]. 매입 파일·매출 파일 모두 같은 버튼으로 받는다(방향은 행마다 자동 판정).
- * 허용 계정에게만 렌더된다(page.tsx) — 서버 액션도 같은 검사를 한다.
+ * [홈택스 매출/매입 엑셀] — 팝빌에서 내려받은 홈택스 전자세금계산서 목록(xlsx)을 올려 매출 또는 매입에 반영한다.
+ * 1) 파일 선택 → 미리보기(쓰기 없음) 2) 내용 확인 → [반영]. 매출 화면엔 매출 파일, 매입 화면엔 매입 파일(방향이 다른 파일은 서버가 막는다).
+ * 매출·매입 전체 보기 화면에서 허용 계정에게만 렌더된다(각 page.tsx) — 서버 액션도 같은 검사를 한다. 되돌리기는 홈택스 대사의 수집 이력.
  */
-export function HometaxUploadButton({ view }: { view: BookView }) {
+export function HometaxUploadButton({ view, direction }: { view: BookView; direction: HometaxDirection }) {
+  const dirLabel = direction === "sell" ? "매출" : "매입";
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
@@ -53,6 +55,7 @@ export function HometaxUploadButton({ view }: { view: BookView }) {
   function form(f: File) {
     const fd = new FormData();
     fd.set("book", view);
+    fd.set("direction", direction);
     fd.set("file", f);
     return fd;
   }
@@ -83,7 +86,7 @@ export function HometaxUploadButton({ view }: { view: BookView }) {
         r.preview.counts.buy ? `매입 ${r.preview.counts.buy}건(${summaryLine(r.preview.buySummary)})` : "",
         r.preview.counts.sell ? `매출 ${r.preview.counts.sell}건(${summaryLine(r.preview.sellSummary)})` : "",
       ].filter(Boolean);
-      toast.success(`홈택스 엑셀 반영 완료 — ${parts.join(" · ")}`, { duration: 10000 });
+      toast.success(`홈택스 엑셀 반영 완료 — ${parts.join(" · ")} · 되돌리기는 홈택스 대사의 수집 이력에서`, { duration: 10000 });
       setOpen(false);
       reset();
       router.refresh();
@@ -96,7 +99,7 @@ export function HometaxUploadButton({ view }: { view: BookView }) {
   return (
     <>
       <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
-        <FileSpreadsheetIcon className="size-4" /> 엑셀 업로드
+        <FileSpreadsheetIcon className="size-4" /> 홈택스 {dirLabel} 엑셀
       </Button>
       <Dialog
         open={open}
@@ -108,10 +111,10 @@ export function HometaxUploadButton({ view }: { view: BookView }) {
       >
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
           <DialogHeader>
-            <DialogTitle>홈택스 엑셀 업로드</DialogTitle>
+            <DialogTitle>홈택스 {dirLabel} 엑셀 업로드</DialogTitle>
             <DialogDescription>
-              팝빌에서 내려받은 홈택스 전자세금계산서 목록(xlsx)을 그대로 올리세요. 매입·매출은 행마다 자동으로 구분합니다. 미리보기로 확인한 뒤
-              반영하며, 이미 반영한 계산서는 승인번호로 걸러지므로 기간이 겹쳐도 됩니다.
+              팝빌에서 내려받은 홈택스 {dirLabel} 전자세금계산서 목록(xlsx)을 그대로 올리세요. 미리보기로 확인한 뒤 반영하며, 이미 반영한 계산서는
+              승인번호로 걸러지므로 기간이 겹쳐도 됩니다. 반영한 뒤 되돌리려면 홈택스 대사 화면의 수집 이력에서 [되돌리기]를 누르세요.
             </DialogDescription>
           </DialogHeader>
 
