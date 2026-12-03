@@ -117,12 +117,11 @@ export default async function PurchasesPage({
           </div>
         </div>
         <div className="flex items-center gap-2">
+          <HometaxPanel view={view} direction="buy" canRollback={canHometax} />
           {canUpload ? <HometaxUploadButton view={view} direction="buy" /> : null}
           <BookBadge book={view} size="md" />
         </div>
       </header>
-
-      <HometaxPanel view={view} direction="buy" canRollback={canHometax} />
 
       {purRes.error ? (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">

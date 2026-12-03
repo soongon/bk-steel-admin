@@ -65,7 +65,7 @@ export async function applyHometaxExcel(formData: FormData): Promise<UploadApply
     return { ok: true, preview: res.preview, jobId: res.jobId, inserted: res.inserted, writes: res.writes };
   } catch (e) {
     for (const b of ["all", ...r.books]) for (const p of ["purchases", "sales"]) revalidatePath(`/${b}/${p}`);
-    return { ok: false, error: `반영 중 실패: ${message(e)} — 이 화면의 엑셀 업로드 이력에서 실패한 작업을 확인하세요.` };
+    return { ok: false, error: `반영 중 실패: ${message(e)} — [홈택스 계산서] 버튼의 엑셀 업로드 이력에서 실패한 작업을 확인하세요.` };
   }
 }
 

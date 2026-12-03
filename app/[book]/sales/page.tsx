@@ -137,12 +137,11 @@ export default async function SalesPage({
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <HometaxPanel view={view} direction="sell" canRollback={canHometax} />
           {canUpload ? <HometaxUploadButton view={view} direction="sell" /> : null}
           <BookBadge book={view} size="md" />
         </div>
       </header>
-
-      <HometaxPanel view={view} direction="sell" canRollback={canHometax} />
 
       <SaleFilters partners={partnersRes.data ?? []} />
 
